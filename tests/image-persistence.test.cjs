@@ -270,34 +270,73 @@ test('xiadeng-image-1：按配置代理同步生图，只发 prompt 和尺寸，
     }
 });
 
-test('xiadeng-image-1：仅文档对应的站点、路径和模型组合使用专用请求体', async t => {
-    for (const [genEndpoint, genModel] of [
-        ['https://images.test/v1/images/generations', 'xiadeng-image-1'],
-        ['https://ai01.teleapi.top/v1/images/generations', 'xiadeng-image-1'],
-        [XIADENG_URL, 'test-image'],
+test('xiadeng-image-1：其他域名或接口路径仍使用通用请求体和默认尺寸', async t => {
+    for (const genEndpoint of [
+        'https://images.test/v1/images/generations',
+        'https://ai01.teleapi.top/v1/images/generations',
     ]) {
-        const f = fixture(t, { genEndpoint, genModel, genProxy: true, grokSize: '1*1' });
+        const genModel = 'xiadeng-image-1';
+        const f = fixture(t, { genEndpoint, genModel, genProxy: true, grokSize: '' });
         f.respond(() => f.response({ data: [{ b64_json: BASE64 }] }));
 
         assert.equal((await f.finish(f.debug.genImageUnified('a cat'))).image, DATA);
         assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', genEndpoint]]);
         assert.deepEqual(f.calls[0].body, {
-            model: genModel, prompt: 'a cat', n: 1, size: '1*1', response_format: 'b64_json',
+            model: genModel, prompt: 'a cat', n: 1, size: '1024x1024', response_format: 'b64_json',
         });
     }
 });
 
-test('xiadeng-image-1：代理网络中断或请求被拒时只提交一次生图', async t => {
-    for (const networkFailure of [true, false]) {
+test('xiadeng-image-1：模型为空或有误时，连接检查和楼层生图同样报错且不发请求', async t => {
+    for (const [genEndpoint, genModel] of [
+        [XIADENG_BASE, ''],
+        [XIADENG_URL, 'xiadeng-image-l'],
+    ]) {
+        const f = fixture(t, { genEndpoint, genModel, genProxy: true });
+        const expected = /虾蹬画站请手填模型 xiadeng-image-1/;
+
+        await f.debug.testGenConnection();
+        assert.match(f.w.document.querySelector('#sdg-status').textContent, expected);
+        await assert.rejects(f.finish(f.debug.generateForFloor(0, 'a cat', 0)), expected);
+        await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), expected);
+        assert.equal(f.calls.length, 0);
+    }
+});
+
+test('xiadeng-image-1：空白和通用默认尺寸按 1*1 提交，其他数字尺寸沿用原数值', async t => {
+    for (const [grokSize, size] of [
+        ['', '1*1'],
+        ['1024x1024', '1*1'],
+        ['1024 × 1024', '1*1'],
+        ['1x1', '1*1'],
+        ['2048 X 1080', '2048*1080'],
+        ['3840×2160', '3840*2160'],
+        ['9*16', '9*16'],
+        ['2K', '2K'],
+        ['1024*1024', '1024*1024'],
+    ]) {
+        const f = fixture(t, { genEndpoint: XIADENG_BASE, genModel: 'xiadeng-image-1', genProxy: true, grokSize });
+        f.respond(() => f.response({ data: [{ b64_json: BASE64 }] }));
+
+        assert.equal((await f.finish(f.debug.genImageUnified('a cat'))).image, DATA);
+        assert.equal(f.calls.length, 1);
+        assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size });
+    }
+});
+
+test('xiadeng-image-1：代理网络中断、请求被拒或网关报错时只提交一次生图', async t => {
+    for (const status of [null, 400, 502, 524]) {
         const f = fixture(t, {
             genEndpoint: XIADENG_BASE, genModel: 'xiadeng-image-1', genProxy: true, genRetryOnce: true, grokSize: '1*1',
         });
         f.respond(() => {
-            if (networkFailure) throw new TypeError('Failed to fetch');
-            return f.response({ error: { message: 'Unsupported response_format' } }, 400);
+            if (status === null) throw new TypeError('Failed to fetch');
+            if (status === 400) return f.response({ error: { message: 'Unsupported response_format' } }, status);
+            return f.response('<!DOCTYPE html><html><title>Gateway error</title></html>', status);
         });
 
-        await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), networkFailure ? /Failed to fetch/ : /HTTP 400/);
+        const expected = status === null ? /Failed to fetch/ : new RegExp('HTTP ' + status);
+        await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), expected);
         assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', '/proxy/' + encodeURIComponent(XIADENG_URL)]]);
         assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size: '1*1' });
     }

@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.33（虾蹬画站代理生图）
+ *  生图工坊 · DrawGen v1.8.34（虾蹬模型与尺寸校验）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -139,12 +139,13 @@
  *  · v1.8.31 公益站提交、轮询与模型拉取支持酒馆跨域代理；统一补齐 /v1 地址。
  *  · v1.8.32 公益站 PNG 请求不再发送仅用于 GIF 的帧数与帧时长，修复提交任务时的 400。
  *  · v1.8.33 虾蹬画站同步生图支持酒馆跨域代理，按站点示例发送提示词和尺寸。
+ *  · v1.8.34 虾蹬生图校验模型，通用方图默认值换为 1*1，兼容常用尺寸分隔符。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.33";
+    const VERSION = "1.8.34";
     const LOG = "[DrawGen]";
     const XIADENG_MODEL = "xiadeng-image-1";
 
@@ -3703,14 +3704,19 @@
     /* —— 生图统一请求（与 Tavo 生图工坊 v1.18.16 对齐） ——
        ① 主路径 chat/completions 多模态（尺寸 / 画质原样传）；地址直指 /images/generations 时跳过；
        ② 兜底 images/generations（优先 b64_json 拿数据直接存本地；站点 400 拒绝该参数、且「失败重试」开着才改要 url）；
-       ③ 尺寸全角 × 归一化为半角 x（fate 等站点拒收全角）；
+       ③ 通用尺寸全角 × 归一化为半角 x，虾蹬使用 * 分隔；
        ④ genTimeout 超时与「停止」按钮真正能掐断；超时/取消后不再补发，避免重复计费；
        ⑤ 失败错误带 HTTP 状态码 + 站点返回的原话；
        ⑥ 失败重试开关（genRetryOnce，默认关）：关着时任何失败都只发这一发请求；
           打开后失败最多自动追加一发的预算（换通道兜底 / b64→url 两种重发共享），
           网络层错误与超时永远不补发（可能已扣费）。
        酒馆后端代理（genProxy）的通用通道走 chat，YeeMagine 和虾蹬的 Images 请求通过 /proxy/。 */
-    function normalizeGenSize(v) { return String(v == null ? "" : v).trim().replace(/×/g, "x") || "1024x1024"; }
+    function normalizeGenSize(v, xiadeng) {
+        const size = String(v == null ? "" : v).trim().replace(/×/g, "x") || "1024x1024";
+        if (!xiadeng) return size;
+        if (/^1024\s*x\s*1024$/i.test(size)) return "1*1";
+        return size.replace(/^(\d+)\s*x\s*(\d+)$/i, "$1*$2");
+    }
 
     /* 组合「停止」按钮信号与超时信号为一个 AbortController */
     function createGenController() {
@@ -3853,6 +3859,12 @@
                 && !u.search && !u.hash && !u.username && !u.password;
         } catch (e) { return false; }
     }
+    function requireGenModel(model, xiadeng) {
+        if (xiadeng && String(model || "").trim() !== XIADENG_MODEL) {
+            throw new Error("虾蹬画站请手填模型 " + XIADENG_MODEL);
+        }
+        if (!model) throw new Error("请先填写生图模型");
+    }
     function fetchImageSiteApi(url, options, timeoutMs) {
         const request = Object.assign({}, options || {});
         if (cfg().genProxy) {
@@ -3994,17 +4006,17 @@
 
     async function genImageUnified(finalPrompt) {
         const c = cfg();
-        if (!c.genModel) throw new Error("请先填写生图模型");
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
+        const xiadeng = isXiadengSite(base);
+        requireGenModel(c.genModel, xiadeng);
         if (!base) throw new Error("请先填写生图 API 地址");
         const channel = String(c.genChannel || "auto");   /* auto | chat | images */
         const retryOnce = !!c.genRetryOnce;               /* 失败重试开关（默认关） */
         const yeeAsync = isYeeMagineAsync(base, c.genModel);
-        const xiadeng = String(c.genModel).trim() === XIADENG_MODEL && isXiadengSite(base);
         const imagesOnly = channel === "images" || /\/images\/generations$/.test(base) || yeeAsync || xiadeng;
         base = base.replace(/\/(images\/generations|chat\/completions)$/, "");
         if (yeeAsync) base = yeeMagineApiBase(base);
-        const size = normalizeGenSize(c.grokSize);
+        const size = normalizeGenSize(c.grokSize, xiadeng);
         const quality = String(c.genQuality || "").trim();       /* GPT 2.5 low~max；Grok low/medium/auto；留空不发送 */
         log("生图请求：", base.replace(/^https?:\/\//, ""), "model=" + c.genModel, "size=" + size, "q=" + (quality || "-"));
 
@@ -4388,7 +4400,7 @@
 
     async function generateImage(desc, layers) {
         const c = cfg();
-        if (!c.genModel) throw new Error("请先填写生图模型");
+        requireGenModel(c.genModel, isXiadengSite(c.genEndpoint));
         const finalPrompt = buildFinalPrompt(desc, layers);
         if (!finalPrompt) throw new Error("没有可用的生图提示词");
         log("生图最终提示词:", finalPrompt.slice(0, 200));
@@ -6395,13 +6407,13 @@
         const c = cfg();
         try {
             if (!c.genEndpoint) throw new Error("请先填写生图 API 地址");
-            if (isXiadengSite(c.genEndpoint)) {
-                if (String(c.genModel || "").trim() !== XIADENG_MODEL) throw new Error("虾蹬画站请手填模型 " + XIADENG_MODEL);
+            const xiadeng = isXiadengSite(c.genEndpoint);
+            requireGenModel(c.genModel, xiadeng);
+            if (xiadeng) {
                 setStatus(c.genProxy ? "虾蹬画站配置已填写，生成一张可验证出图" : "虾蹬画站请勾选「走酒馆后端代理（绕跨域）」后生图",
                     c.genProxy ? C_OK : C_WARN);
                 return;
             }
-            if (!c.genModel) throw new Error("请先填写生图模型");
             const yeeSite = isYeeMagineSite(c.genEndpoint);
             if (c.genProxy && !yeeSite) {
                 /* 走酒馆后端代理时浏览器这边本来就没法直连，不真生图、只回报配置已填 */
