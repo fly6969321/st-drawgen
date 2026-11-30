@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.34（虾蹬模型与尺寸校验）
+ *  生图工坊 · DrawGen v1.8.35（虾蹬 Agnes 模型兼容）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -140,14 +140,16 @@
  *  · v1.8.32 公益站 PNG 请求不再发送仅用于 GIF 的帧数与帧时长，修复提交任务时的 400。
  *  · v1.8.33 虾蹬画站同步生图支持酒馆跨域代理，按站点示例发送提示词和尺寸。
  *  · v1.8.34 虾蹬生图校验模型，通用方图默认值换为 1*1，兼容常用尺寸分隔符。
+ *  · v1.8.35 虾蹬生图支持手填 agnes-image-2.5-flash。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.34";
+    const VERSION = "1.8.35";
     const LOG = "[DrawGen]";
-    const XIADENG_MODEL = "xiadeng-image-1";
+    const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
+    const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
 
     /* ============================================================
        常量与默认设置
@@ -3860,8 +3862,8 @@
         } catch (e) { return false; }
     }
     function requireGenModel(model, xiadeng) {
-        if (xiadeng && String(model || "").trim() !== XIADENG_MODEL) {
-            throw new Error("虾蹬画站请手填模型 " + XIADENG_MODEL);
+        if (xiadeng && !XIADENG_MODELS.includes(String(model || "").trim())) {
+            throw new Error("虾蹬画站请手填模型 " + XIADENG_MODELS.join(" 或 "));
         }
         if (!model) throw new Error("请先填写生图模型");
     }
@@ -4118,7 +4120,11 @@
             if (c.genKey) headers["Authorization"] = "Bearer " + c.genKey;
             let responseFormat = yeeAsync ? "url" : (c.genResponseFormat === "url" ? "url" : "b64_json");
             const requestBody = function (format) {
-                if (xiadeng) return JSON.stringify({ prompt: finalPrompt, size: size });
+                if (xiadeng) {
+                    const body = { prompt: finalPrompt, size: size };
+                    if (String(c.genModel).trim() === XIADENG_AGNES_MODEL) body.model = XIADENG_AGNES_MODEL;
+                    return JSON.stringify(body);
+                }
                 const body = { model: c.genModel, prompt: finalPrompt, n: 1, size: size, quality: quality || (yeeAsync ? "auto" : undefined), response_format: format };
                 if (yeeAsync) {
                     /* 静态 PNG 不发送 GIF 专用的帧数与帧时长；这些字段只用于该站。 */
@@ -6327,7 +6333,7 @@
         const key = kind === "gen" ? c.genKey : c.extKey;
         if (!endpoint) { setStatus("请先填写 API 地址", C_ERR); return; }
         if (kind === "gen" && isXiadengSite(endpoint)) {
-            setStatus("虾蹬画站请手填模型 " + XIADENG_MODEL + "（该站未提供模型列表）", C_WARN);
+            setStatus("虾蹬画站请手填模型 " + XIADENG_MODELS.join(" 或 ") + "（该站未提供模型列表）", C_WARN);
             return;
         }
         setStatus("正在拉取模型…", C_OK);

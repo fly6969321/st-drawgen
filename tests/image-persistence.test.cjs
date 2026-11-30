@@ -45,7 +45,7 @@ function fixture(t, overrides = {}) {
         const generation = /^https:\/\/(?:images\.test|demo\.yeelo\.fun)\/v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl) || u === '/api/backends/chat-completions/generate';
         const xiadengGeneration = /^https:\/\/ai01\.teleapi\.top\/(?:draw-api\/)?v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl);
         const taskQuery = /^https:\/\/demo\.yeelo\.fun\/v1\/images\/tasks\/.+$/.test(apiUrl);
-        const modelsQuery = apiUrl === 'https://demo.yeelo.fun/v1/models';
+        const modelsQuery = apiUrl === 'https://demo.yeelo.fun/v1/models' || apiUrl === XIADENG_BASE + '/models';
         if (generation || xiadengGeneration || taskQuery || modelsQuery) {
             const call = { url: u, apiUrl, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined, headers: options.headers || {}, signal: options.signal, credentials: options.credentials };
             calls.push(call);
@@ -270,12 +270,41 @@ test('xiadeng-image-1：按配置代理同步生图，只发 prompt 和尺寸，
     }
 });
 
-test('xiadeng-image-1：其他域名或接口路径仍使用通用请求体和默认尺寸', async t => {
-    for (const genEndpoint of [
-        'https://images.test/v1/images/generations',
-        'https://ai01.teleapi.top/v1/images/generations',
+test('agnes-image-2.5-flash：虾蹬按所填型号同步生图并保存到楼层', async t => {
+    for (const [genEndpoint, genProxy] of [
+        [XIADENG_BASE, true],
+        [XIADENG_URL + '/', false],
     ]) {
-        const genModel = 'xiadeng-image-1';
+        const f = fixture(t, {
+            genEndpoint, genProxy, genModel: ' agnes-image-2.5-flash ', genChannel: 'auto',
+            grokSize: '1024x1024', genQuality: 'high', genResponseFormat: 'url',
+        });
+        const status = f.w.document.querySelector('#sdg-status');
+        await f.debug.testGenConnection();
+        assert.match(status.textContent, genProxy ? /配置已填写/ : /请勾选/);
+        await f.debug.fetchModels('gen');
+        assert.match(status.textContent, /xiadeng-image-1 或 agnes-image-2\.5-flash/);
+        assert.equal(f.calls.length, 0);
+
+        f.respond(() => f.response({ task_id: '', data: [{ url: SIGNED, b64_json: BASE64 }] }));
+        assert.equal(await f.finish(f.debug.generateForFloor(0, 'a cat', 0)), LOCAL);
+        const expectedUrl = genProxy ? '/proxy/' + encodeURIComponent(XIADENG_URL) : XIADENG_URL;
+        assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', expectedUrl]]);
+        assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size: '1*1', model: 'agnes-image-2.5-flash' });
+        assert.equal(f.downloads(), 0);
+        assert.equal(f.uploads(), 1);
+        const saved = JSON.parse(f.saves.at(-1))[0];
+        assert.equal(saved.extra.sdg_gal['0']['0'].list.at(-1), LOCAL);
+    }
+});
+
+test('虾蹬型号在其他域名或接口路径仍使用通用请求体和默认尺寸', async t => {
+    for (const [genEndpoint, genModel] of [
+        ['https://images.test/v1/images/generations', 'xiadeng-image-1'],
+        ['https://ai01.teleapi.top/v1/images/generations', 'xiadeng-image-1'],
+        ['https://images.test/v1/images/generations', 'agnes-image-2.5-flash'],
+        ['https://ai01.teleapi.top/v1/images/generations', 'agnes-image-2.5-flash'],
+    ]) {
         const f = fixture(t, { genEndpoint, genModel, genProxy: true, grokSize: '' });
         f.respond(() => f.response({ data: [{ b64_json: BASE64 }] }));
 
@@ -287,13 +316,14 @@ test('xiadeng-image-1：其他域名或接口路径仍使用通用请求体和�
     }
 });
 
-test('xiadeng-image-1：模型为空或有误时，连接检查和楼层生图同样报错且不发请求', async t => {
+test('虾蹬模型为空或有误时，连接检查和楼层生图同样报错且不发请求', async t => {
     for (const [genEndpoint, genModel] of [
         [XIADENG_BASE, ''],
         [XIADENG_URL, 'xiadeng-image-l'],
+        [XIADENG_BASE, 'agnes-2.5-flash'],
     ]) {
         const f = fixture(t, { genEndpoint, genModel, genProxy: true });
-        const expected = /虾蹬画站请手填模型 xiadeng-image-1/;
+        const expected = /虾蹬画站请手填模型 xiadeng-image-1 或 agnes-image-2\.5-flash/;
 
         await f.debug.testGenConnection();
         assert.match(f.w.document.querySelector('#sdg-status').textContent, expected);
@@ -339,6 +369,22 @@ test('xiadeng-image-1：代理网络中断、请求被拒或网关报错时只�
         await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), expected);
         assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', '/proxy/' + encodeURIComponent(XIADENG_URL)]]);
         assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size: '1*1' });
+    }
+});
+
+test('agnes-image-2.5-flash：虾蹬返回 502 或 524 时只提交一次生图', async t => {
+    for (const [genEndpoint, genProxy, status] of [
+        [XIADENG_BASE, true, 502],
+        [XIADENG_URL, false, 524],
+    ]) {
+        const f = fixture(t, { genEndpoint, genProxy, genModel: 'agnes-image-2.5-flash', genRetryOnce: true });
+        f.respond(() => f.response('<!DOCTYPE html><html><title>Gateway error</title></html>', status));
+
+        await assert.rejects(f.finish(f.debug.generateForFloor(0, 'a cat', 0)), new RegExp('HTTP ' + status));
+        const expectedUrl = genProxy ? '/proxy/' + encodeURIComponent(XIADENG_URL) : XIADENG_URL;
+        assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', expectedUrl]]);
+        assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size: '1*1', model: 'agnes-image-2.5-flash' });
+        assert.equal(f.uploads(), 0);
     }
 });
 
