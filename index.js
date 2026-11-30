@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.32（YeeMagine 静态生图参数修复）
+ *  生图工坊 · DrawGen v1.8.33（虾蹬画站代理生图）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -138,13 +138,15 @@
  *    直接返图、URL / base64、失败状态、超时取消及本地存图均兼容，其它站点请求与解析路径不变。
  *  · v1.8.31 公益站提交、轮询与模型拉取支持酒馆跨域代理；统一补齐 /v1 地址。
  *  · v1.8.32 公益站 PNG 请求不再发送仅用于 GIF 的帧数与帧时长，修复提交任务时的 400。
+ *  · v1.8.33 虾蹬画站同步生图支持酒馆跨域代理，按站点示例发送提示词和尺寸。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.32";
+    const VERSION = "1.8.33";
     const LOG = "[DrawGen]";
+    const XIADENG_MODEL = "xiadeng-image-1";
 
     /* ============================================================
        常量与默认设置
@@ -3707,7 +3709,7 @@
        ⑥ 失败重试开关（genRetryOnce，默认关）：关着时任何失败都只发这一发请求；
           打开后失败最多自动追加一发的预算（换通道兜底 / b64→url 两种重发共享），
           网络层错误与超时永远不补发（可能已扣费）。
-       酒馆后端代理（genProxy）只走 chat 通道，没有 images 兜底。 */
+       酒馆后端代理（genProxy）的通用通道走 chat，YeeMagine 和虾蹬的 Images 请求通过 /proxy/。 */
     function normalizeGenSize(v) { return String(v == null ? "" : v).trim().replace(/×/g, "x") || "1024x1024"; }
 
     /* 组合「停止」按钮信号与超时信号为一个 AbortController */
@@ -3843,7 +3845,15 @@
     function yeeMagineApiBase(base) {
         return normalizeApiBase(String(base || "").trim().replace(/\/+$/, "").replace(/\/images\/generations$/, ""));
     }
-    function fetchYeeMagineApi(url, options, timeoutMs) {
+    function isXiadengSite(base) {
+        try {
+            const u = new URL(String(base || "").trim().replace(/\/+$/, ""));
+            return u.origin === "https://ai01.teleapi.top"
+                && /^\/draw-api\/v1(?:\/images\/generations)?$/.test(u.pathname)
+                && !u.search && !u.hash && !u.username && !u.password;
+        } catch (e) { return false; }
+    }
+    function fetchImageSiteApi(url, options, timeoutMs) {
         const request = Object.assign({}, options || {});
         if (cfg().genProxy) {
             const context = ctx();
@@ -3950,7 +3960,7 @@
         let lastStatus = "";
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             const aborted = genAbortError(ctl); if (aborted) throw aborted;
-            const resp = await fetchYeeMagineApi(url, { method: "GET", headers: headers, signal: ctl.signal });
+            const resp = await fetchImageSiteApi(url, { method: "GET", headers: headers, signal: ctl.signal });
             if (!resp.ok) {
                 const text = await resp.text();
                 /* 查询失败不会再次 POST。限流或服务端错误只重查同一个任务。 */
@@ -3990,9 +4000,8 @@
         const channel = String(c.genChannel || "auto");   /* auto | chat | images */
         const retryOnce = !!c.genRetryOnce;               /* 失败重试开关（默认关） */
         const yeeAsync = isYeeMagineAsync(base, c.genModel);
-        /* images：只走 images 接口（地址直指 images 也算），不再先白打一次 chat。
-           YeeMagine 这个模型文档只有 images 任务接口，因此也只走 images。 */
-        const imagesOnly = channel === "images" || /\/images\/generations$/.test(base) || yeeAsync;
+        const xiadeng = String(c.genModel).trim() === XIADENG_MODEL && isXiadengSite(base);
+        const imagesOnly = channel === "images" || /\/images\/generations$/.test(base) || yeeAsync || xiadeng;
         base = base.replace(/\/(images\/generations|chat\/completions)$/, "");
         if (yeeAsync) base = yeeMagineApiBase(base);
         const size = normalizeGenSize(c.grokSize);
@@ -4097,6 +4106,7 @@
             if (c.genKey) headers["Authorization"] = "Bearer " + c.genKey;
             let responseFormat = yeeAsync ? "url" : (c.genResponseFormat === "url" ? "url" : "b64_json");
             const requestBody = function (format) {
+                if (xiadeng) return JSON.stringify({ prompt: finalPrompt, size: size });
                 const body = { model: c.genModel, prompt: finalPrompt, n: 1, size: size, quality: quality || (yeeAsync ? "auto" : undefined), response_format: format };
                 if (yeeAsync) {
                     /* 静态 PNG 不发送 GIF 专用的帧数与帧时长；这些字段只用于该站。 */
@@ -4105,7 +4115,7 @@
                 }
                 return JSON.stringify(body);
             };
-            const sendImages = yeeAsync ? fetchYeeMagineApi : fetch;
+            const sendImages = yeeAsync || xiadeng ? fetchImageSiteApi : fetch;
             let resp2 = await sendImages(base + "/images/generations", {
                 method: "POST", headers: headers, signal: ctl.signal,
                 body: requestBody(responseFormat)
@@ -4115,7 +4125,7 @@
             /* 默认先要图片数据：拿到数据就能直接上传存本地，不用下载、不受跨域影响；
                站点只收 url 时可在站点配置里直接选。明确 400 拒绝格式且「失败重试」开着，
                才换另一种格式重试；200 后绝不补发。 */
-            const responseFormatRejected = resp2.status === 400 && /response_format/i.test(why2);
+            const responseFormatRejected = !xiadeng && resp2.status === 400 && /response_format/i.test(why2);
             if (responseFormatRejected && retryLeft > 0) {
                 retryLeft--;
                 responseFormat = responseFormat === "url" ? "b64_json" : "url";
@@ -6304,13 +6314,17 @@
         const endpoint = kind === "gen" ? c.genEndpoint : c.extEndpoint;
         const key = kind === "gen" ? c.genKey : c.extKey;
         if (!endpoint) { setStatus("请先填写 API 地址", C_ERR); return; }
+        if (kind === "gen" && isXiadengSite(endpoint)) {
+            setStatus("虾蹬画站请手填模型 " + XIADENG_MODEL + "（该站未提供模型列表）", C_WARN);
+            return;
+        }
         setStatus("正在拉取模型…", C_OK);
         try {
             const yeeSite = kind === "gen" && isYeeMagineSite(endpoint);
             const url = (yeeSite ? yeeMagineApiBase(endpoint) : normalizeApiBase(endpoint)) + "/models";
             const headers = {};
             if (key) headers["Authorization"] = "Bearer " + key;
-            const sendModels = yeeSite ? fetchYeeMagineApi : fetchWithTimeout;
+            const sendModels = yeeSite ? fetchImageSiteApi : fetchWithTimeout;
             const res = await sendModels(url, { method: "GET", headers }, Number(c.requestTimeout || 0) * 1000);
             const raw = await res.text();
             if (!res.ok) throw new Error("HTTP " + res.status + "：" + raw.slice(0, 180));
@@ -6381,6 +6395,12 @@
         const c = cfg();
         try {
             if (!c.genEndpoint) throw new Error("请先填写生图 API 地址");
+            if (isXiadengSite(c.genEndpoint)) {
+                if (String(c.genModel || "").trim() !== XIADENG_MODEL) throw new Error("虾蹬画站请手填模型 " + XIADENG_MODEL);
+                setStatus(c.genProxy ? "虾蹬画站配置已填写，生成一张可验证出图" : "虾蹬画站请勾选「走酒馆后端代理（绕跨域）」后生图",
+                    c.genProxy ? C_OK : C_WARN);
+                return;
+            }
             if (!c.genModel) throw new Error("请先填写生图模型");
             const yeeSite = isYeeMagineSite(c.genEndpoint);
             if (c.genProxy && !yeeSite) {
@@ -6394,7 +6414,7 @@
             if (c.genKey) headers["Authorization"] = "Bearer " + c.genKey;
             /* 普通站只检查能否拿到 HTTP 应答；公益站同时报告代理/鉴权错误。
                这里只 GET 模型，不发任何生图请求。 */
-            const checkConnection = yeeSite ? fetchYeeMagineApi : fetchWithTimeout;
+            const checkConnection = yeeSite ? fetchImageSiteApi : fetchWithTimeout;
             const res = await checkConnection(base + "/models", { headers: headers }, 30000);
             if (yeeSite && !res.ok) {
                 const raw = await res.text();

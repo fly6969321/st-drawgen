@@ -9,6 +9,8 @@ const BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8A
 const DATA = 'data:image/png;base64,' + BASE64;
 const SIGNED = 'https://cdn.test/image.png?token=a%2Bb&expires=123&sig=x%2Fy%3D';
 const LOCAL = 'images/user/sdg_123_abc.png';
+const XIADENG_BASE = 'https://ai01.teleapi.top/draw-api/v1';
+const XIADENG_URL = XIADENG_BASE + '/images/generations';
 const PNG_BYTES = Uint8Array.from(atob(BASE64), c => c.charCodeAt(0));
 const clone = value => JSON.parse(JSON.stringify(value));
 
@@ -41,9 +43,10 @@ function fixture(t, overrides = {}) {
         const u = String(url);
         const apiUrl = u.startsWith('/proxy/') ? decodeURIComponent(u.slice('/proxy/'.length)) : u;
         const generation = /^https:\/\/(?:images\.test|demo\.yeelo\.fun)\/v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl) || u === '/api/backends/chat-completions/generate';
+        const xiadengGeneration = /^https:\/\/ai01\.teleapi\.top\/(?:draw-api\/)?v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl);
         const taskQuery = /^https:\/\/demo\.yeelo\.fun\/v1\/images\/tasks\/.+$/.test(apiUrl);
         const modelsQuery = apiUrl === 'https://demo.yeelo.fun/v1/models';
-        if (generation || taskQuery || modelsQuery) {
+        if (generation || xiadengGeneration || taskQuery || modelsQuery) {
             const call = { url: u, apiUrl, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined, headers: options.headers || {}, signal: options.signal, credentials: options.credentials };
             calls.push(call);
             return respond(call);
@@ -231,6 +234,73 @@ test('配置 url 被拒且失败重试开着：对称地改要 b64_json，只重
     assert.equal(f.calls.length, 2);
     assert.equal(f.calls[0].body.response_format, 'url');
     assert.equal(f.calls[1].body.response_format, 'b64_json');
+});
+
+test('xiadeng-image-1：按配置代理同步生图，只发 prompt 和尺寸，优先保存 Base64', async t => {
+    for (const [genEndpoint, genProxy] of [
+        [XIADENG_BASE, true],
+        [XIADENG_URL + '/', true],
+        [XIADENG_BASE, false],
+    ]) {
+        const f = fixture(t, {
+            genEndpoint, genProxy, genModel: 'xiadeng-image-1', genChannel: 'auto',
+            grokSize: '1*1', genQuality: 'high', genResponseFormat: 'url',
+        });
+        f.ctx.getRequestHeaders = () => ({
+            'Content-Type': 'application/json', 'X-CSRF-Token': 'local-csrf',
+            Authorization: 'Bearer local-tavern-secret', Cookie: 'local-tavern-cookie',
+        });
+        f.respond(() => f.response({ task_id: '', data: [{ url: SIGNED, b64_json: BASE64 }] }));
+
+        assert.equal(await f.finish(f.debug.generateForFloor(0, 'a cat', 0)), LOCAL);
+        const expectedUrl = genProxy ? '/proxy/' + encodeURIComponent(XIADENG_URL) : XIADENG_URL;
+        assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', expectedUrl]]);
+        const post = f.calls[0];
+        assert.deepEqual(post.body, { prompt: 'a cat', size: '1*1' });
+        const headers = Object.fromEntries(Object.entries(post.headers).map(([key, value]) => [key.toLowerCase(), value]));
+        assert.equal(headers['content-type'], 'application/json');
+        assert.equal(headers.authorization, 'Bearer test-only');
+        assert.equal(headers.cookie, undefined);
+        assert.equal(headers['x-csrf-token'], genProxy ? 'local-csrf' : undefined);
+        if (genProxy) assert.equal(post.credentials, 'same-origin');
+        assert.equal(f.downloads(), 0);
+        assert.equal(f.uploads(), 1);
+        const saved = JSON.parse(f.saves.at(-1))[0];
+        assert.equal(saved.extra.sdg_gal['0']['0'].list.at(-1), LOCAL);
+    }
+});
+
+test('xiadeng-image-1：仅文档对应的站点、路径和模型组合使用专用请求体', async t => {
+    for (const [genEndpoint, genModel] of [
+        ['https://images.test/v1/images/generations', 'xiadeng-image-1'],
+        ['https://ai01.teleapi.top/v1/images/generations', 'xiadeng-image-1'],
+        [XIADENG_URL, 'test-image'],
+    ]) {
+        const f = fixture(t, { genEndpoint, genModel, genProxy: true, grokSize: '1*1' });
+        f.respond(() => f.response({ data: [{ b64_json: BASE64 }] }));
+
+        assert.equal((await f.finish(f.debug.genImageUnified('a cat'))).image, DATA);
+        assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', genEndpoint]]);
+        assert.deepEqual(f.calls[0].body, {
+            model: genModel, prompt: 'a cat', n: 1, size: '1*1', response_format: 'b64_json',
+        });
+    }
+});
+
+test('xiadeng-image-1：代理网络中断或请求被拒时只提交一次生图', async t => {
+    for (const networkFailure of [true, false]) {
+        const f = fixture(t, {
+            genEndpoint: XIADENG_BASE, genModel: 'xiadeng-image-1', genProxy: true, genRetryOnce: true, grokSize: '1*1',
+        });
+        f.respond(() => {
+            if (networkFailure) throw new TypeError('Failed to fetch');
+            return f.response({ error: { message: 'Unsupported response_format' } }, 400);
+        });
+
+        await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), networkFailure ? /Failed to fetch/ : /HTTP 400/);
+        assert.deepEqual(f.calls.map(call => [call.method, call.url]), [['POST', '/proxy/' + encodeURIComponent(XIADENG_URL)]]);
+        assert.deepEqual(f.calls[0].body, { prompt: 'a cat', size: '1*1' });
+    }
 });
 
 function rejectNonGifFrameParameters(f, call) {
