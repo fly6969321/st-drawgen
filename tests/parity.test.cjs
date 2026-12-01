@@ -313,6 +313,86 @@ test('panel builds with quality selector and style import/export controls, quali
     }
 });
 
+test('生图代理随站点保存，切换和刷新会恢复，提取代理仍独立', t => {
+    const extProfilesJson = JSON.stringify([{ id: 'ext-a' }, { id: 'ext-b' }]);
+    const settings = {
+        sdgBuiltinSeeded17: true, genProfileId: 'gen-a', genProxy: true,
+        genProfilesJson: JSON.stringify([{ id: 'gen-a', proxy: false }, { id: 'gen-b', proxy: false }]),
+        extProfileId: 'ext-a', extProfilesJson, extProxy: true,
+    };
+    const { w } = fixture(t, settings);
+    const doc = w.document;
+    const proxy = doc.querySelector('#sdg-gen-proxy');
+    const extProxy = doc.querySelector('#sdg-ext-proxy');
+    const chooseSite = (kind, id) => {
+        const select = doc.querySelector('#sdg-' + kind + '-site');
+        select.value = id;
+        select.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+
+    assert.equal(proxy.checked, false, '档案明确关闭时，覆盖旧的扁平开关');
+    assert.equal(settings.genProxy, false);
+    proxy.click();
+    assert.equal(settings.genProxy, true);
+    assert.deepEqual(JSON.parse(settings.genProfilesJson).map(p => p.proxy), [true, false]);
+
+    chooseSite('gen', 'gen-b');
+    assert.equal(proxy.checked, false);
+    assert.equal(settings.genProxy, false);
+    chooseSite('gen', 'gen-a');
+    assert.equal(proxy.checked, true);
+    assert.equal(settings.genProxy, true);
+
+    chooseSite('ext', 'ext-b');
+    assert.equal(proxy.checked, true);
+    assert.equal(extProxy.checked, true);
+    assert.equal(settings.genProxy, true);
+    assert.equal(settings.extProxy, true);
+    assert.equal(settings.extProfilesJson, extProfilesJson);
+
+    const saved = JSON.parse(JSON.stringify(settings));
+    const reloaded = fixture(t, saved);
+    assert.equal(reloaded.w.document.querySelector('#sdg-gen-proxy').checked, true);
+    assert.equal(saved.genProxy, true);
+
+    w.prompt = () => '新生图站';
+    doc.querySelector('#sdg-gen-site-add').click();
+    assert.equal(proxy.checked, false);
+    assert.equal(settings.genProxy, false);
+    assert.deepEqual(JSON.parse(settings.genProfilesJson).map(p => p.proxy), [true, false, false]);
+});
+
+test('旧生图档案继承原有代理设置，之后可分别切换开关', t => {
+    const settings = {
+        sdgBuiltinSeeded17: true, genProfileId: 'old-a', genProxy: true,
+        genProfilesJson: JSON.stringify([{ id: 'old-a' }, { id: 'old-b' }, { id: 'saved', proxy: false }]),
+    };
+    const { w } = fixture(t, settings);
+    const proxy = w.document.querySelector('#sdg-gen-proxy');
+    const site = w.document.querySelector('#sdg-gen-site');
+    const chooseSite = id => {
+        site.value = id;
+        site.dispatchEvent(new w.Event('change', { bubbles: true }));
+    };
+
+    assert.equal(proxy.checked, true);
+    assert.equal(settings.genProxy, true);
+    assert.deepEqual(JSON.parse(settings.genProfilesJson).map(p => p.proxy), [true, true, false]);
+
+    chooseSite('old-b');
+    assert.equal(proxy.checked, true);
+    proxy.click();
+    assert.equal(settings.genProxy, false);
+    assert.deepEqual(JSON.parse(settings.genProfilesJson).map(p => p.proxy), [true, false, false]);
+
+    chooseSite('old-a');
+    assert.equal(proxy.checked, true);
+    assert.equal(settings.genProxy, true);
+    chooseSite('old-b');
+    assert.equal(proxy.checked, false);
+    assert.equal(settings.genProxy, false);
+});
+
 test('画风导入按钮反复打开原生选择器，showPicker 不可用时回退 click', t => {
     const { w } = fixture(t, { sdgBuiltinSeeded17: true });
     const doc = w.document;

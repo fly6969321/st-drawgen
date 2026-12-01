@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.35（虾蹬 Agnes 模型兼容）
+ *  生图工坊 · DrawGen v1.8.36（生图代理随站点保存）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -141,12 +141,13 @@
  *  · v1.8.33 虾蹬画站同步生图支持酒馆跨域代理，按站点示例发送提示词和尺寸。
  *  · v1.8.34 虾蹬生图校验模型，通用方图默认值换为 1*1，兼容常用尺寸分隔符。
  *  · v1.8.35 虾蹬生图支持手填 agnes-image-2.5-flash。
+ *  · v1.8.36 生图后端代理随站点保存，旧站点沿用升级前的设置。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.35";
+    const VERSION = "1.8.36";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -222,7 +223,7 @@
         genChannel: "auto",        // 生图通道：auto=先 chat 失败退 images | chat=只用 chat/completions | images=只用 images/generations（随站点档案保存）
         genResponseFormat: "b64_json", // images/generations 返回格式：b64_json=图片数据 | url=图片链接（随站点档案保存）
         genRetryOnce: false,       // 失败重试：默认关 = 每次只发一次生图请求；打开后失败最多自动重试一次（换通道 / 换返回格式共享同一次）
-        genProxy: false,
+        genProxy: false,           // 走酒馆后端代理（随站点档案保存）
         genTimeout: 300,
         imageKeepCount: 200,       // 只保留最新的 N 张本地图片（服务器文件 + 聊天引用），超出的旧图删掉；0 = 不清理
         imageKeepCutoff: 0,        // 上次扫服务器算出的分界线（第 N 新那张的时间戳），其它聊天打开时按它摘掉超限引用
@@ -1508,6 +1509,20 @@
                 });
                 if (fixed) { st[k] = JSON.stringify(list); log("已给 " + fixed + " 个撞号的预设换了新编号：", k); }
             });
+            /* 旧站点原先共用同一个代理开关，第一次补齐时沿用旧值。 */
+            const genProfiles = safeJson(st.genProfilesJson, []);
+            if (Array.isArray(genProfiles)) {
+                const profiles = genProfiles.filter(function (p) { return p && p.id; });
+                const legacyProxy = !!st.genProxy;
+                const missingProxy = profiles.filter(function (p) { return typeof p.proxy !== "boolean"; });
+                for (const p of missingProxy) p.proxy = legacyProxy;
+                if (missingProxy.length) st.genProfilesJson = JSON.stringify(genProfiles);
+                const current = profiles.find(function (p) { return p.id === st.genProfileId; }) || profiles[0];
+                if (current && (missingProxy.length || st.genProxy !== current.proxy)) {
+                    st.genProxy = current.proxy;
+                    saveNow();
+                }
+            }
         } catch (e) { console.error(LOG, "loadSettings:", e); }
     }
 
@@ -1535,12 +1550,12 @@
 
     /* ============================================================
        多站点（提取 / 生图各一套，可存多个随意切换）
-       每个站点 = { id, name, endpoint, key, model, models[], size }
+       每个站点 = { id, name, endpoint, key, model, models[], ... }
        当前站点的值同时写进老的扁平字段（extEndpoint 等），下游代码不用改
        ============================================================ */
     const PROF_FIELDS = {
         ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel" },
-        gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat" }
+        gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy" }
     };
     /* 提取站点选了「Vertex 直连」时，模型名和模型列表各存一份（vxModel / vxModels），
        和 OpenAI 兼容那份互不覆盖 —— 接口来回切，两边填过的都还在。 */
@@ -1556,7 +1571,7 @@
 
     function snapshotProfile(kind, name) {
         const map = PROF_FIELDS[kind], c = cfg(), p = { id: newId(), name: name || "站点1", models: [] };
-        for (const f in map) p[f] = c[map[f]] || "";
+        for (const f in map) p[f] = f === "proxy" ? !!c[map[f]] : c[map[f]] || "";
         return p;
     }
     function getProfiles(kind) {
@@ -1565,8 +1580,8 @@
         list = list.filter(function (p) { return p && p.id; });
         if (!list.length) {
             list = [snapshotProfile(kind, "默认")];
-            saveCritical(profJsonKey(kind), JSON.stringify(list));
-            saveCritical(profIdKey(kind), list[0].id);
+            cfg()[profIdKey(kind)] = list[0].id;
+            saveProfiles(kind, list);
         }
         return list;
     }
@@ -1576,15 +1591,15 @@
         for (const p of list) if (p.id === id) return p;
         return list[0];
     }
-    /* 把站点的值刷进扁平字段（切站点时用） */
+    /* 把站点的值刷进扁平字段，随后与站点选择一起保存。 */
     function applyProfile(kind, p) {
-        const map = PROF_FIELDS[kind];
-        for (const f in map) save(map[f], String(p[f] == null ? "" : p[f]));
+        const map = PROF_FIELDS[kind], c = cfg();
+        for (const f in map) c[map[f]] = f === "proxy" ? p.proxy === true : String(p[f] == null ? "" : p[f]);
     }
     /* 用户改了某个字段：扁平字段 + 当前站点一起存 */
     function saveProfileField(kind, field, val) {
         const map = PROF_FIELDS[kind];
-        if (map[field]) save(map[field], val);
+        if (map[field]) cfg()[map[field]] = val;
         const list = getProfiles(kind), cur = activeProfile(kind);
         for (const p of list) if (p.id === cur.id) p[field] = val;
         saveProfiles(kind, list);
@@ -1675,8 +1690,8 @@
         const list = getProfiles(kind);
         for (const p of list) {
             if (p.id !== id) continue;
-            saveCritical(profIdKey(kind), id);
             applyProfile(kind, p);
+            saveCritical(profIdKey(kind), id);
             refreshSiteUI(kind);
             setStatus("已切到站点「" + (p.name || "未命名") + "」", C_OK);
             return;
@@ -1687,11 +1702,18 @@
         const name = window.prompt("新站点名字", "站点" + (list.length + 1));
         if (name === null) return;
         const p = { id: newId(), name: String(name).trim() || "站点" + (list.length + 1), endpoint: "", key: "", model: "", models: [] };
-        if (kind === "gen") { p.size = cfg().grokSize || "1024x1024"; p.quality = cfg().genQuality || ""; p.channel = cfg().genChannel || "auto"; p.responseFormat = cfg().genResponseFormat === "url" ? "url" : "b64_json"; }
+        if (kind === "gen") {
+            const c = cfg();
+            p.size = c.grokSize || "1024x1024";
+            p.quality = c.genQuality || "";
+            p.channel = c.genChannel || "auto";
+            p.responseFormat = c.genResponseFormat === "url" ? "url" : "b64_json";
+            p.proxy = DEFAULTS.genProxy;
+        }
         list.push(p);
-        saveProfiles(kind, list);
-        saveCritical(profIdKey(kind), p.id);
+        cfg()[profIdKey(kind)] = p.id;
         applyProfile(kind, p);
+        saveProfiles(kind, list);
         refreshSiteUI(kind);
         setStatus("已新建站点「" + p.name + "」，填地址和 Key", C_OK);
     }
@@ -1709,9 +1731,9 @@
         const cur = activeProfile(kind);
         if (!window.confirm("删掉站点「" + (cur.name || "") + "」？")) return;
         list = list.filter(function (p) { return p.id !== cur.id; });
-        saveProfiles(kind, list);
-        saveCritical(profIdKey(kind), list[0].id);
+        cfg()[profIdKey(kind)] = list[0].id;
         applyProfile(kind, list[0]);
+        saveProfiles(kind, list);
         refreshSiteUI(kind);
     }
 
@@ -3867,9 +3889,9 @@
         }
         if (!model) throw new Error("请先填写生图模型");
     }
-    function fetchImageSiteApi(url, options, timeoutMs) {
+    function fetchImageSiteApi(url, options, timeoutMs, useProxy = cfg().genProxy) {
         const request = Object.assign({}, options || {});
-        if (cfg().genProxy) {
+        if (useProxy) {
             const context = ctx();
             if (!context || typeof context.getRequestHeaders !== "function") throw new Error("无法读取酒馆代理请求上下文");
             request.headers = Object.assign({}, request.headers || {});
@@ -3966,7 +3988,7 @@
             }
         });
     }
-    async function pollYeeMagineTask(base, taskId, apiKey, ctl) {
+    async function pollYeeMagineTask(base, taskId, apiKey, ctl, useProxy) {
         const url = base + "/images/tasks/" + encodeURIComponent(taskId);
         const headers = { "Accept": "application/json" };
         if (apiKey) headers["Authorization"] = "Bearer " + apiKey;
@@ -3974,7 +3996,7 @@
         let lastStatus = "";
         for (let attempt = 1; attempt <= maxAttempts; attempt++) {
             const aborted = genAbortError(ctl); if (aborted) throw aborted;
-            const resp = await fetchImageSiteApi(url, { method: "GET", headers: headers, signal: ctl.signal });
+            const resp = await fetchImageSiteApi(url, { method: "GET", headers: headers, signal: ctl.signal }, 0, useProxy);
             if (!resp.ok) {
                 const text = await resp.text();
                 /* 查询失败不会再次 POST。限流或服务端错误只重查同一个任务。 */
@@ -4007,7 +4029,8 @@
     }
 
     async function genImageUnified(finalPrompt) {
-        const c = cfg();
+        /* 提交后的查询和重试沿用生图开始时的站点设置。 */
+        const c = Object.assign({}, cfg());
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
         const xiadeng = isXiadengSite(base);
         requireGenModel(c.genModel, xiadeng);
@@ -4133,7 +4156,9 @@
                 }
                 return JSON.stringify(body);
             };
-            const sendImages = yeeAsync || xiadeng ? fetchImageSiteApi : fetch;
+            const sendImages = yeeAsync || xiadeng
+                ? function (url, options) { return fetchImageSiteApi(url, options, 0, c.genProxy); }
+                : fetch;
             let resp2 = await sendImages(base + "/images/generations", {
                 method: "POST", headers: headers, signal: ctl.signal,
                 body: requestBody(responseFormat)
@@ -4164,7 +4189,7 @@
                         log("YeeMagine 已提交异步任务：", taskId);
                         setStatus("公益站任务已提交，正在等待生图结果…", C_DIM);
                         /* 已拿到任务号后只 GET 查询，绝不再次 POST 生成。 */
-                        u2 = await pollYeeMagineTask(base, taskId, c.genKey, ctl);
+                        u2 = await pollYeeMagineTask(base, taskId, c.genKey, ctl, c.genProxy);
                     } else {
                         log("YeeMagine 响应没有图片或 task_id：", yeeMagineSummary(result2));
                     }
@@ -5911,7 +5936,7 @@
                     chk("sdg-enabled", "enabled", "启用生图工坊") +
                     chk("sdg-show-ball", "showBall", "显示悬浮球") +
                     chk("sdg-gen-retry", "genRetryOnce", "失败后自动重试一次") +
-                    chk("sdg-gen-proxy", "genProxy", "走酒馆后端代理（绕跨域）") +
+                    chk("sdg-gen-proxy", "genProxy", "走酒馆后端代理（绕跨域，随站点保存）") +
                 '</section>' +
 
                 /* ========== 提取页（工作区在这里） ========== */
@@ -6105,7 +6130,6 @@
         /* 生图设置 */
         bindSite("gen");
         bindChk("#sdg-gen-retry", "genRetryOnce");
-        bindChk("#sdg-gen-proxy", "genProxy");
 
         /* 自动化 */
         bindChk("#sdg-auto-extract", "autoExtract");
@@ -6221,6 +6245,7 @@
             on("#sdg-grok-size", "change", function (e) { saveProfileField("gen", "size", e.target.value); });
             on("#sdg-gen-quality", "change", function (e) { saveProfileField("gen", "quality", e.target.value); });
             on("#sdg-gen-channel", "change", function (e) { saveProfileField("gen", "channel", e.target.value); setStatus("生成通道已改为：" + e.target.value, C_OK); });
+            on("#sdg-gen-proxy", "change", function (e) { saveProfileField("gen", "proxy", e.target.checked); });
             on("#sdg-gen-response-format", "change", function (e) {
                 const v = e.target.value === "url" ? "url" : "b64_json";
                 saveProfileField("gen", "responseFormat", v);
@@ -6299,6 +6324,7 @@
             const ql = q("#sdg-gen-quality"); if (ql) ql.value = c.genQuality || "";
             const chn = q("#sdg-gen-channel"); if (chn) chn.value = c.genChannel || "auto";
             const rf = q("#sdg-gen-response-format"); if (rf) rf.value = c.genResponseFormat === "url" ? "url" : "b64_json";
+            const proxy = q("#sdg-gen-proxy"); if (proxy) proxy.checked = !!c.genProxy;
         }
         renderModelSelect(kind);
     }

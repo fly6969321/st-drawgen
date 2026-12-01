@@ -501,6 +501,38 @@ test('YeeMagine：代理同时覆盖任务提交和轮询，根地址与完整�
     }
 });
 
+test('YeeMagine：提交后切到直连站点，原任务仍用原站点的代理和 Key 查询', async t => {
+    const yee = { id: 'yee', name: 'YeeMagine', endpoint: 'https://demo.yeelo.fun/v1', key: 'yee-test-key', model: 'gpt-image-2.6', proxy: true };
+    const direct = { id: 'direct', name: '直连站点', endpoint: 'https://images.test/v1', key: 'direct-test-key', model: 'test-image', proxy: false };
+    const f = fixture(t, {
+        genEndpoint: yee.endpoint, genKey: yee.key, genModel: yee.model, genProxy: yee.proxy,
+        genProfileId: yee.id, genProfilesJson: JSON.stringify([yee, direct]),
+    });
+    let returnTask;
+    f.respond(call => call.method === 'POST'
+        ? new Promise(resolve => { returnTask = resolve; })
+        : f.response({ status: 'succeeded', data: [{ b64_json: BASE64 }] }));
+
+    const pending = f.debug.generateForFloor(0, '', 0);
+    assert.equal(f.calls.length, 1, '切站前已提交生成请求');
+    const sites = f.w.document.querySelector('#sdg-gen-site');
+    sites.value = direct.id;
+    sites.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    returnTask(f.response({ task_id: 'site-switch-job', status: 'pending' }));
+
+    assert.equal(await f.finish(pending), LOCAL);
+    assert.equal(f.settings.genProxy, false);
+    assert.equal(f.settings.genKey, direct.key);
+    assert.deepEqual(f.calls.map(call => [call.method, call.url]), [
+        ['POST', '/proxy/' + encodeURIComponent(yee.endpoint + '/images/generations')],
+        ['GET', '/proxy/' + encodeURIComponent(yee.endpoint + '/images/tasks/site-switch-job')],
+    ]);
+    for (const call of f.calls) {
+        assert.equal(call.headers.Authorization, 'Bearer ' + yee.key);
+        assert.equal(call.credentials, 'same-origin');
+    }
+});
+
 test('YeeMagine：返回格式被拒后重试仍提交 PNG 异步任务，不附加 GIF 参数', async t => {
     for (const genProxy of [false, true]) {
         const f = fixture(t, {
