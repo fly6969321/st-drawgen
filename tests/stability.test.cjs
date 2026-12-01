@@ -256,7 +256,7 @@ test('automatic generation waits until the extracted prompt is injected, saved, 
     const generate = fn.indexOf('pendingGen = {');
     assert.ok(inject >= 0 && inject < save && save < paint && paint < generate,
         '注入、保存和绘制都必须先于登记自动生图');
-    assert.match(fn, /if \(promptReady\) pendingGen = \{/,
+    assert.match(fn, /if \(promptReady\) \{\s*const saved = await savedPromptMatches\(target\)/,
         '注入失败时不能越过前置步骤直接生图');
     assert.match(fn, /cfg\(\)\.autoGenerate && cfg\(\)\.enabled/,
         '自动生图开启时必须满足注入前置条件');
@@ -484,6 +484,10 @@ test('sdgFileTime reads the timestamp out of plugin filenames only', t => {
     /* 别人的图、用户自己传的图、没有时间戳的 —— 一律返回 0（= 永远不清） */
     [
         'images/ch/photo.png',
+        'https://other.test/img/sdg_' + now + '_abc123.png',
+        'images/sdg_' + now + '_abc123.png/my-photo.png',
+        'images/ch/photo.png?name=sdg_' + now + '_abc123.png',
+        'images/ch/sdg_' + now + '_abc123.png.backup.jpg',
         'images/ch/sdg_abc_x.png',
         'images/ch/screenshot_2024.png',
         'images/ch/sdg_123_x.png',          /* 时间戳太短，不是毫秒级 */
@@ -577,6 +581,7 @@ test('cleanupOldImages keeps only the newest N server files and deletes the rest
         'sdg_' + (now - 86400000) + '_fresh.png',
         'sdg_' + now + '_newest.png',
         '别人的图.png',
+        'my_backup_sdg_' + (now - 4 * 86400000) + '_abc123.png',
     ];
     const deleted = [];
     ctx.getRequestHeaders = () => ({});

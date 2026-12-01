@@ -28,8 +28,11 @@ function fixture(t, overrides = {}) {
         genRetryOnce: false, genTimeout: 300, genFixedPrompt: '', genPostfixPrompt: '',
         autoExtract: true, autoInject: true, autoGenerate: true, autoDelay: 100, retryOnce: true,
     }, overrides);
+    let savedChat = [];
     const ctx = {
-        chat: [message()], extensionSettings: { 'st-drawgen': settings }, saveSettingsDebounced() {}, saveChat() {},
+        chat: [message()], extensionSettings: { 'st-drawgen': settings }, saveSettingsDebounced() {},
+        chatId: 'scene', characterId: 0, characters: [{ name: 'AI', avatar: 'ai.png' }],
+        saveChat() { savedChat = JSON.parse(JSON.stringify(this.chat)); },
         getRequestHeaders: () => ({ 'Content-Type': 'application/json' }),
         event_types: { MESSAGE_RECEIVED: 'received', CHAT_CHANGED: 'changed' },
         eventSource: { on(name, handler) { if (!handlers.has(name)) handlers.set(name, []); handlers.get(name).push(handler); } },
@@ -43,6 +46,18 @@ function fixture(t, overrides = {}) {
     let answer = call => call.kind === 'extract' ? chatResponse('A woman in an office.') : chatResponse('![](' + DATA + ')');
     w.fetch = async (url, options = {}) => {
         const address = String(url);
+        if (address === '/api/chats/get' || address === '/api/chats/group/get') {
+            const body = JSON.parse(options.body);
+            if (ctx.groupId) {
+                assert.equal(address, '/api/chats/group/get');
+                assert.deepEqual(body, { id: ctx.chatId });
+            } else {
+                assert.equal(address, '/api/chats/get');
+                assert.equal(body.file_name, ctx.chatId);
+                assert.equal(body.avatar_url, 'ai.png');
+            }
+            return response([{ chat_metadata: {} }, ...savedChat]);
+        }
         if (address === '/api/images/upload') {
             calls.push({ kind: 'upload', url: address });
             return response({ path: 'user/images/test/sdg_123_generated.png' });
@@ -176,4 +191,119 @@ test('关闭自动提取时，一楼不同标记仍各生成一张，重复通�
     f.ctx.chat[0].mes = 'image###a changed scene###';
     f.emit(); await f.settle();
     assert.equal(f.generation().length, 3, '改标记属于新生图输入，不能被去标记正文误拦');
+});
+
+for (const automatic of [true, false]) {
+    test('停止后不再提交同楼下一张图：' + (automatic ? '自动生图' : '手动重画'), async t => {
+        const f = fixture(t, { autoExtract: false });
+        f.ctx.chat[0].mes = 'image###first### image###second###';
+        let requests = 0;
+        f.w.fetch = async (url, options) => {
+            requests++;
+            if (requests > 1) return f.response('unexpected request', 400);
+            return new Promise((_, reject) => options.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+        };
+        const batch = automatic ? f.emit() : f.debug.onRegenFloor(0);
+        assert.equal(requests, 1);
+        f.w.document.querySelector('#sdg-btn-stop').click();
+        await batch;
+        await f.settle();
+        assert.equal(requests, 1);
+    });
+}
+
+test('关闭总开关取消尚在等待的提取', async t => {
+    const f = fixture(t);
+    const original = f.ctx.chat[0].mes;
+    f.emit();
+    f.w.document.querySelector('#sdg-power').click();
+    await f.settle();
+    assert.equal(f.extraction().length, 0);
+    assert.equal(f.ctx.chat[0].mes, original);
+});
+
+test('关闭再开启也不能让旧提取结果写回', async t => {
+    const f = fixture(t);
+    const original = f.ctx.chat[0].mes;
+    let release;
+    f.respond(() => new Promise(resolve => { release = resolve; }));
+    f.emit();
+    await f.pump();
+    const power = f.w.document.querySelector('#sdg-enabled');
+    power.click();
+    power.click();
+    release(f.chatResponse('obsolete'));
+    await f.settle();
+    assert.equal(f.generation().length, 0);
+    assert.equal(f.ctx.chat[0].mes, original);
+});
+
+test('切聊天清空旧预览，手动生图不会发送上一聊天的提示词', async t => {
+    const f = fixture(t, { autoExtract: false, autoGenerate: false });
+    f.ctx.chat[0].mes = 'image###chat A prompt###';
+    f.emit();
+    assert.equal(f.w.document.querySelector('#sdg-preview').value, 'chat A prompt');
+    f.ctx.chat.splice(0, 1, message('chat B'));
+    f.emit('changed');
+    f.w.document.querySelector('#sdg-btn-generate').click();
+    await f.settle();
+    assert.equal(f.w.document.querySelector('#sdg-preview').value, '');
+    assert.equal(f.generation().length, 0);
+});
+
+for (const group of [false, true]) {
+    test('自动付费生图前确认提示词已保存：' + (group ? '群聊' : '角色聊天'), async t => {
+        const f = fixture(t);
+        if (group) f.ctx.groupId = 'example-group';
+        const save = f.ctx.saveChat;
+        // SillyTavern 1.19.1 also resolves on HTTP errors; the old on-disk message remains.
+        save.call(f.ctx);
+        f.ctx.saveChat = async () => {};
+        f.emit();
+        await f.settle();
+        assert.equal(f.extraction().length, 1);
+        assert.equal(f.generation().length, 0);
+        f.ctx.saveChat = save;
+        f.ctx.chat[0].mes = 'A different scene';
+        f.emit();
+        await f.settle();
+        assert.equal(f.generation().length, 1);
+    });
+}
+
+test('拉模型期间切站只更新发起请求的站点', async t => {
+    const profiles = ['A', 'B'].map(id => ({ id, name: id, endpoint: 'https://' + id + '.test/v1', model: '', models: [] }));
+    const f = fixture(t, { genProfilesJson: JSON.stringify(profiles), genProfileId: 'A', genEndpoint: profiles[0].endpoint, genModel: '' });
+    let release;
+    f.w.fetch = () => new Promise(resolve => { release = resolve; });
+    const pending = f.debug.fetchModels('gen');
+    const select = f.w.document.querySelector('#sdg-gen-site');
+    select.value = 'B';
+    select.dispatchEvent(new f.w.Event('change'));
+    release(f.response({ data: [{ id: 'A-only' }] }));
+    await pending;
+    const [a, b] = JSON.parse(f.settings.genProfilesJson);
+    assert.deepEqual(a.models, ['A-only']);
+    assert.equal(a.model, 'A-only');
+    assert.deepEqual(b.models, []);
+    assert.equal(f.settings.genModel, '');
+});
+
+test('提取测试和实际提取都走选定的后端代理', async t => {
+    const f = fixture(t, { extProxy: true });
+    const calls = [];
+    f.w.fetch = async (url, options) => {
+        calls.push({ url, body: JSON.parse(options.body) });
+        return f.chatResponse('OK');
+    };
+    await f.debug.testExtConnection();
+    await f.debug.callSubAI('scene');
+    assert.equal(calls.length, 2);
+    for (const { url, body } of calls) {
+        assert.equal(url, '/api/backends/chat-completions/generate');
+        assert.equal(body.custom_url, f.settings.extEndpoint);
+        assert.equal(body.chat_completion_source, 'custom');
+    }
+    assert.equal(calls[0].body.max_tokens, 5);
+    assert.equal(calls[1].body.max_tokens, undefined);
 });

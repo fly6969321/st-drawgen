@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.36（生图代理随站点保存）
+ *  生图工坊 · DrawGen v1.8.37（清图、取消和保存确认修复）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -147,7 +147,7 @@
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.36";
+    const VERSION = "1.8.37";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1349,7 +1349,7 @@
         ];
 
     let currentDesc = "", currentIdx = -1, processing = false, initialized = false;
-    let extractEpoch = 0;
+    let extractEpoch = 0, stopEpoch = 0;
     const extAborts = new Set();
     /* 在飞的生图控制器。并发是真会发生的（主模型自己写标记那条路是串行循环，
        不受提取锁管；她同时手点另一楼的 🖼 就并发了），单例会被后发者覆盖，
@@ -2940,7 +2940,7 @@
         chatSaveRunning = true;
         const saveWhy = waiters[waiters.length - 1].why;
         const finish = function (ok, error) {
-            if (ok && waiters.length) log("已落盘 ×" + waiters.length + " (" + saveWhy + ")");
+            if (ok && waiters.length) log("保存调用已完成 ×" + waiters.length + " (" + saveWhy + ")");
             else if (!ok) {
                 log("落盘失败(" + saveWhy + "):", error && error.message || error);
                 toast("落盘失败，刷新前这些改动可能丢：" + (error && error.message || error), false);
@@ -2961,7 +2961,7 @@
             });
         }
         catch (e) { finish(false, e); return; }
-        Promise.resolve(result).then(function () { finish(true); }, function (e) { finish(false, e); });
+        Promise.resolve(result).then(function (value) { finish(value !== false, "酒馆返回保存失败"); }, function (e) { finish(false, e); });
     }
     function persistChat(why, stillValid) {
         let target;
@@ -3327,6 +3327,35 @@
         return "";
     }
 
+    function sendExtractionRequest(body, signal) {
+        const c = cfg();
+        let url, headers, reqBody;
+        if (isVertexExt()) {
+            /* Vertex 直连：发给酒馆自己的 Vertex 通道，和主聊天选 Google Vertex AI 时是同一条路 */
+            url = "/api/backends/chat-completions/generate";
+            headers = ctx().getRequestHeaders();
+            reqBody = vertexRequestBody(body.messages, body.temperature);
+        } else if (c.extProxy && ctx() && typeof ctx().getRequestHeaders === "function") {
+            url = "/api/backends/chat-completions/generate";
+            headers = ctx().getRequestHeaders();
+            reqBody = {
+                chat_completion_source: "custom",
+                custom_url: normalizeApiBase(c.extEndpoint),
+                custom_include_headers: "Authorization: \"Bearer " + (c.extKey || "") + "\"",
+                ...body
+            };
+        } else {
+            url = buildChatUrl(c.extEndpoint);
+            headers = { "Content-Type": "application/json" };
+            if (c.extKey) headers["Authorization"] = "Bearer " + c.extKey;
+            reqBody = body;
+        }
+
+        const fetchOptions = { method: "POST", headers: headers, body: JSON.stringify(reqBody) };
+        if (signal) fetchOptions.signal = signal;
+        return fetchWithTimeout(url, fetchOptions, Number(c.requestTimeout || 0) * 1000);
+    }
+
     async function callSubAI(text, supplement, layerOpts) {
         const c = cfg();
         const vertex = isVertexExt();
@@ -3357,38 +3386,10 @@
                （退去读 reasoning_content 当提示词）或直接「无法解析响应」。 */
         };
 
-        let url, headers, reqBody;
-        if (vertex) {
-            /* Vertex 直连：发给酒馆自己的 Vertex 通道，和主聊天选 Google Vertex AI 时是同一条路 */
-            url = "/api/backends/chat-completions/generate";
-            headers = ctx().getRequestHeaders();
-            reqBody = vertexRequestBody(body.messages, body.temperature);
-        } else if (c.extProxy && ctx() && typeof ctx().getRequestHeaders === "function") {
-            url = "/api/backends/chat-completions/generate";
-            headers = ctx().getRequestHeaders();
-            reqBody = {
-                chat_completion_source: "custom",
-                custom_url: normalizeApiBase(c.extEndpoint),
-                custom_include_headers: "Authorization: \"Bearer " + (c.extKey || "") + "\"",
-                model: c.extModel,
-                messages: body.messages,
-                temperature: body.temperature,
-                stream: false
-            };
-        } else {
-            url = buildChatUrl(c.extEndpoint);
-            headers = { "Content-Type": "application/json" };
-            if (c.extKey) headers["Authorization"] = "Bearer " + c.extKey;
-            reqBody = body;
-        }
-
-        const fetchOptions = { method: "POST", headers: headers, body: JSON.stringify(reqBody) };
         extAborts.add(abortReq);
-        if (abortReq.controller) fetchOptions.signal = abortReq.controller.signal;
-
         let res, raw;
         try {
-            res = await fetchWithTimeout(url, fetchOptions, Number(c.requestTimeout || 0) * 1000);
+            res = await sendExtractionRequest(body, abortReq.controller && abortReq.controller.signal);
             raw = await res.text();
         } catch (e) {
             if (abortReq.userAborted) {
@@ -4305,7 +4306,10 @@
        第 N 新那张的时间戳当分界线，比它旧的文件删掉、聊天里的引用摘掉（摘空的槽恢复成
        「生成图片」按钮）。分界线存进设置，别的聊天打开时也按它摘引用。 */
     function sdgFileTime(p) {
-        const m = /sdg_(\d{10,})_/.exec(String(p || ""));
+        const path = String(p || "");
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path) || /[?#]/.test(path)) return 0;
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        const m = /^sdg_(\d{13})_[a-z0-9]{1,6}\.(?:png|jpe?g|webp|gif)$/.exec(name);
         if (!m) return 0;
         const t = Number(m[1]);
         return Number.isFinite(t) && t > 1000000000000 && t < 4000000000000 ? t : 0;
@@ -5089,12 +5093,35 @@
         return msg === target.msg && swipeKey(msg) === target.swipe && String(msg && msg.mes || "") === target.text;
     }
 
+    // 酒馆保存失败也可能正常返回；仅在即将自动生图时读回聊天核对提示词。
+    async function savedPromptMatches(target) {
+        const c = ctx();
+        if (!floorTargetMatches(target) || typeof c.getRequestHeaders !== "function") return false;
+        const id = typeof c.getCurrentChatId === "function" ? c.getCurrentChatId() : c.chatId;
+        if (!id) return false;
+        const group = c.groupId != null && c.groupId !== "";
+        const character = !group && c.characters && c.characters[c.characterId];
+        if (!group && !(character && character.avatar)) return false;
+        const body = group ? { id } : { file_name: id, avatar_url: character.avatar, ch_name: character.name };
+        try {
+            const res = await fetchWithTimeout(group ? "/api/chats/group/get" : "/api/chats/get", {
+                method: "POST", headers: c.getRequestHeaders(), cache: "no-store", body: JSON.stringify(body)
+            }, 30000);
+            if (!res.ok) return false;
+            const rows = await res.json();
+            if (!Array.isArray(rows)) return false;
+            const header = rows[0] && (rows[0].chat_metadata || rows[0].character_name !== undefined);
+            const saved = rows[target.idx + (header ? 1 : 0)];
+            return !!saved && saved.mes === target.text && swipeKey(saved) === target.swipe;
+        } catch (e) { return false; }
+    }
+
     async function runExtract(text, supplement, opts) {
         opts = opts || {};
         const targetIdx = typeof opts.targetIdx === "number" ? opts.targetIdx : currentIdx;
         const target = floorTarget(targetIdx);
         const attempt = Number(opts.attempt || 0);
-        if (processing) return;
+        if (processing || (opts.auto && !cfg().enabled)) return;
         processing = true;
         const runId = ++extractEpoch;
         /* 看门狗：万一请求既不返回也不抛错（中转站吞连接），finally 永不执行，
@@ -5185,12 +5212,21 @@
                             }
                         }
                     } catch (eInj) {
+                        promptReady = false;
                         log("自动注入失败:", eInj.message);
                         setStatus("注入失败: " + eInj.message, C_ERR);
                     }
                 }
                 if (cfg().autoGenerate && cfg().enabled) {
-                    if (promptReady) pendingGen = { idx: targetIdx, desc: desc, layers: layers };
+                    if (promptReady) {
+                        const saved = await savedPromptMatches(target);
+                        if (runId !== extractEpoch || !cfg().enabled || !cfg().autoGenerate || !floorTargetMatches(target)) return;
+                        if (!saved) {
+                            setStatus("未能确认提示词已保存到当前聊天，已暂停自动生图", C_WARN);
+                            return;
+                        }
+                        pendingGen = { idx: targetIdx, desc: desc, layers: layers };
+                    }
                     else setStatus("提示词未能注入楼层，已跳过自动生图", C_ERR);
                 }
             }
@@ -5475,7 +5511,9 @@
                     setStatus("检测到 " + tags.length + " 个生图标记，直接生图…", C_OK);
                     (async function () {
                         const target = floorTarget(i);
+                        const batch = stopEpoch;
                         for (let s = 0; s < tags.length; s++) {
+                            if (batch !== stopEpoch || !cfg().enabled) break;
                             if (!floorTargetMatches(target)) {
                                 setStatus("回复已切换或修改，已停止原回复剩余标记的自动生图", C_WARN);
                                 break;
@@ -5501,8 +5539,9 @@
     }
 
     function runPendingAutoExtract() {
-        if (pendingAutoIdx < 0) return;
-        if (processing) { setTimeout(runPendingAutoExtract, 300); return; }
+        autoTimer = null;
+        if (pendingAutoIdx < 0 || !cfg().enabled || !cfg().autoExtract) { pendingAutoIdx = -1; return; }
+        if (processing) { autoTimer = setTimeout(runPendingAutoExtract, 300); return; }
         try {
             const idx = pendingAutoIdx;
             pendingAutoIdx = -1;
@@ -5576,7 +5615,9 @@
             const tags = findAllTags(msg.mes);
             if (!tags.length) { const rec = injectRecord(msg); await generateForFloor(idx, rec ? rec.desc : "", 0); return; }
             const target = floorTarget(idx);
+            const batch = stopEpoch;
             for (let s = 0; s < tags.length; s++) {
+                if (batch !== stopEpoch) break;
                 if (!floorTargetMatches(target)) {
                     setStatus("回复已切换或修改，已停止原回复剩余图片的重画", C_WARN);
                     break;
@@ -5588,6 +5629,11 @@
     function onStop() {
         try {
             let n = 0;
+            stopEpoch++;
+            extractEpoch++;
+            processing = false;
+            const button = q("#sdg-btn-extract");
+            if (button) button.disabled = false;
             /* 排队的自动提取 / 失败重试也一并取消，不然停了当前请求一会儿又自己跑起来 */
             if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
             pendingAutoIdx = -1;
@@ -6068,11 +6114,6 @@
             syncToggles();
             syncDrawer();
         });
-        q("#sdg-power").addEventListener("change", function (ev) {
-            save("enabled", ev.target.checked);
-            syncToggles();
-            syncDrawer();
-        });
         syncToggles();
         qa(".sdg-grip").forEach(function (b) {
             b.addEventListener("click", function (ev) {
@@ -6161,7 +6202,13 @@
             if (String(v) !== String(ev.target.value)) ev.target.value = v;
         });
         numField("#sdg-gen-timeout", "genTimeout", 300, 30, null, null);
-        bindChk("#sdg-enabled", "enabled", function () { syncToggles(); syncDrawer(); });
+        const powerChanged = function (enabled) {
+            if (!enabled) onStop();
+            syncToggles();
+            syncDrawer();
+        };
+        bindChk("#sdg-power", "enabled", powerChanged);
+        bindChk("#sdg-enabled", "enabled", powerChanged);
         bindChk("#sdg-show-ball", "showBall", function () { applyBallVisible(); syncToggles(); syncDrawer(); });
 
         /* 画风 / 提取规则 / 角色锚点 预设 */
@@ -6362,6 +6409,7 @@
             setStatus("虾蹬画站请手填模型 " + XIADENG_MODELS.join(" 或 ") + "（该站未提供模型列表）", C_WARN);
             return;
         }
+        const site = activeProfile(kind);
         setStatus("正在拉取模型…", C_OK);
         try {
             const yeeSite = kind === "gen" && isYeeMagineSite(endpoint);
@@ -6376,12 +6424,19 @@
             if (!data) throw new Error("返回不是 JSON");
             const models = extractModelsFromResponse(data);
             if (!models.length) throw new Error("没有识别到模型列表");
-            setProfileModels(kind, models);
-            const curKey = kind === "gen" ? "genModel" : "extModel";
-            if (!c[curKey]) saveProfileField(kind, "model", models[0]);
+            const profiles = getProfiles(kind);
+            const origin = profiles.find(p => p.id === site.id);
+            if (!origin || origin.endpoint !== site.endpoint || origin.key !== site.key) return;
+            origin.models = models.slice(0, 400);
+            if (!origin.model) origin.model = models[0];
+            const selected = activeProfile(kind).id === origin.id && modelField(kind) === "model";
+            if (selected) c[PROF_FIELDS[kind].model] = origin.model;
+            saveProfiles(kind, profiles);
+            if (!selected) return;
             refreshSiteUI(kind);
             setStatus("已加载 " + models.length + " 个模型，下拉里选", C_OK);
         } catch (e) {
+            if (activeProfile(kind).id !== site.id || modelField(kind) !== "model") return;
             setStatus("拉取模型失败：" + e.message, C_ERR);
         }
     }
@@ -6406,11 +6461,7 @@
             if (!(ctx() && typeof ctx().getRequestHeaders === "function")) { setStatus("这个酒馆版本用不了 Vertex 直连", C_ERR); return; }
             setStatus("正在测试连接…", C_OK);
             try {
-                const res = await fetchWithTimeout("/api/backends/chat-completions/generate", {
-                    method: "POST",
-                    headers: ctx().getRequestHeaders(),
-                    body: JSON.stringify(vertexRequestBody([{ role: "user", content: "Hi" }], 0.4))
-                }, Number(c.requestTimeout || 0) * 1000);
+                const res = await sendExtractionRequest({ messages: [{ role: "user", content: "Hi" }], temperature: 0.4 });
                 const raw = await res.text();
                 if (!res.ok) throw new Error(vertexErrorText(res.status, raw));
                 const data = safeJson(raw, null);
@@ -6424,12 +6475,12 @@
         if (!c.extEndpoint) { setStatus("请先填写 API 地址", C_ERR); return; }
         setStatus("正在测试连接…", C_OK);
         try {
-            const res = await fetchWithTimeout(buildChatUrl(c.extEndpoint), {
-                method: "POST",
-                headers: Object.assign({ "Content-Type": "application/json" }, c.extKey ? { "Authorization": "Bearer " + c.extKey } : {}),
-                body: JSON.stringify({ model: c.extModel || "gpt-4o-mini", messages: [{ role: "user", content: "Hi" }], max_tokens: 5, stream: false })
-            }, Number(c.requestTimeout || 0) * 1000);
+            const res = await sendExtractionRequest({
+                model: c.extModel || "gpt-4o-mini", messages: [{ role: "user", content: "Hi" }], max_tokens: 5, stream: false
+            });
             if (!res.ok) throw new Error("HTTP " + res.status);
+            const data = safeJson(await res.text(), null);
+            if (data && data.error) throw new Error(String(data.error.message || data.error));
             setStatus("连接成功 ✓", C_OK);
         } catch (e) {
             setStatus("连接失败：" + e.message, C_ERR);
@@ -6579,6 +6630,7 @@
             if (c.event_types.CHAT_CHANGED) {
                 c.eventSource.on(c.event_types.CHAT_CHANGED, function () {
                     currentIdx = -1; layersFresh = false;
+                    setPreview("");
                     /* 排队的自动提取/重试指向旧聊天的楼层号，换了聊天必须作废 */
                     pendingAutoIdx = -1;
                     if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }

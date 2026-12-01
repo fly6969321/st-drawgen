@@ -52,9 +52,12 @@ function fixture(t, msg = swipedMessage(), overrides = {}) {
         autoExtract: true, autoInject: true, autoGenerate: true, layered: false,
         template: 'image###{Description}###',
     }, overrides);
+    let savedChat = [];
     const context = {
         chat: [msg], extensionSettings: { 'st-drawgen': settings }, saveSettingsDebounced() {},
-        saveChat() { saves++; },
+        characterId: 0, characters: [{ name: 'AI', avatar: 'ai.png' }], chatId: 'scene',
+        getRequestHeaders() { return {}; },
+        saveChat() { saves++; savedChat = clone(this.chat); },
     };
     w.SillyTavern = { getContext: () => context };
     const text = w.document.querySelector('.mes_text');
@@ -63,6 +66,7 @@ function fixture(t, msg = swipedMessage(), overrides = {}) {
     let reply = call => response(call.kind === 'extract' ? 'extracted-current-scene' : '![](' + IMAGE + ')');
     // Every fetch is intercepted; no real endpoint or paid generation is reachable.
     w.fetch = async (url, options) => {
+        if (url === '/api/chats/get') return { ok: true, json: async () => [{ chat_metadata: {} }, ...savedChat] };
         const kind = String(url).startsWith('https://extract.test/') ? 'extract' : 'image';
         assert.ok(String(url).startsWith('https://extract.test/') || String(url).startsWith('https://images.test/'), 'unexpected request: ' + url);
         const call = { url: String(url), kind, body: JSON.parse(options.body) };
