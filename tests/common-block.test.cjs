@@ -202,12 +202,12 @@ test('同名公共块内容不同：按名字覆盖并提示；导出再导入�
 test('提取页分区：默认全收起，点开后记住；工作区不在折叠里', t => {
     const f = fixture(t);
     const folds = Array.from(f.w.document.querySelectorAll('#sdg-pane-ext details.sdg-fold'));
-    assert.deepEqual(folds.map(d => d.getAttribute('data-fold')), ['layers', 'style', 'common', 'site', 'sys', 'rules', 'anchors', 'template', 'misc']);
+    assert.deepEqual(folds.map(d => d.getAttribute('data-fold')), ['layers', 'style', 'common', 'cardbind', 'site', 'sys', 'rules', 'anchors', 'template', 'misc']);
     assert.ok(folds.every(d => !d.open), '默认全收起');
     assert.equal(f.$('#sdg-preview').closest('details'), null);
     assert.equal(f.$('#sdg-btn-extract').closest('details'), null);
     assert.equal(f.w.document.querySelectorAll('#sdg-pane-gen details.sdg-fold').length, 0, '生图页不动');
-    const where = { '#sdg-style': 'style', '#sdg-style-common': 'style', '#sdg-gen-style': 'style', '#sdg-style-group': 'style', '#sdg-style-group-filter': 'style', '#sdg-layer-env': 'layers', '#sdg-common-text': 'common', '#sdg-ext-api': 'site', '#sdg-ext-model-sel': 'site', '#sdg-sys-value': 'sys', '#sdg-rules': 'rules', '#sdg-anchors': 'anchors', '#sdg-anchor-guide': 'anchors', '#sdg-template': 'template', '#sdg-timeout': 'misc' };
+    const where = { '#sdg-style': 'style', '#sdg-style-common': 'style', '#sdg-gen-style': 'style', '#sdg-style-group': 'style', '#sdg-style-group-filter': 'style', '#sdg-layer-env': 'layers', '#sdg-common-text': 'common', '#sdg-cardbind-save': 'cardbind', '#sdg-ext-api': 'site', '#sdg-ext-model-sel': 'site', '#sdg-sys-value': 'sys', '#sdg-rules': 'rules', '#sdg-anchors': 'anchors', '#sdg-anchor-guide': 'anchors', '#sdg-template': 'template', '#sdg-timeout': 'misc' };
     for (const sel in where) assert.equal(f.$(sel).closest('details.sdg-fold').getAttribute('data-fold'), where[sel], sel);
 
     const site = f.$('details[data-fold="site"]');

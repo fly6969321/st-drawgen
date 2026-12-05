@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.37（清图、取消和保存确认修复）
+ *  生图工坊 · DrawGen v1.8.38（画风 / 公共块 / 角色锚点 跟着角色卡走）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -142,12 +142,15 @@
  *  · v1.8.34 虾蹬生图校验模型，通用方图默认值换为 1*1，兼容常用尺寸分隔符。
  *  · v1.8.35 虾蹬生图支持手填 agnes-image-2.5-flash。
  *  · v1.8.36 生图后端代理随站点保存，旧站点沿用升级前的设置。
+ *  · v1.8.38 角色绑定：画风 / 公共块 / 角色锚点 可以跟角色卡绑在一起（提取页新增「🔗 角色绑定」
+ *    折叠栏：把三项选好后点「绑定到当前角色卡」）。之后打开或切到这张卡的聊天时自动切到绑定的那一套；
+ *    没绑定的卡保持现状不动。按角色头像文件名认卡（改角色名不会认错），群聊没有单张卡、不参与。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.37";
+    const VERSION = "1.8.38";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -218,6 +221,7 @@
         commonsJson: "", commonId: "",   // 公共块：[{id,name,value}]，画风的 common 字段挂其中一份；commonId = 编辑区当前选中的
         rulesJson: "", rulesId: "",      // 提取规则预设
         anchorsJson: "", anchorsId: "",  // 角色锚点预设
+        cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors } }
         grokSize: "1024x1024",
         genQuality: "",            // 画质参数：GPT 2.5 系 low/medium/high/xhigh/max；Grok low/medium/auto；留空不发送（随站点档案保存）
         genChannel: "auto",        // 生图通道：auto=先 chat 失败退 images | chat=只用 chat/completions | images=只用 images/generations（随站点档案保存）
@@ -1523,6 +1527,8 @@
                     saveNow();
                 }
             }
+            /* 1.8.38：角色绑定的存放处，数据坏了就当空的 */
+            if (!st.cardBinds || typeof st.cardBinds !== "object" || Array.isArray(st.cardBinds)) st.cardBinds = {};
         } catch (e) { console.error(LOG, "loadSettings:", e); }
     }
 
@@ -2151,6 +2157,100 @@
         on("#sdg-common-text", "input", function (e) { setCommonValue(e.target.value); });
         on("#sdg-common-text", "change", function (e) { setCommonValue(e.target.value); });
         refreshCommonUI();
+    }
+
+    /* ============================================================
+       角色绑定（1.8.38）：画风 / 公共块 / 角色锚点 跟着角色卡走
+       cardBinds = { "<角色头像文件名>": { name, style, common, anchors } }
+       打开或切到这张卡的聊天时，按绑定把三项切好；没绑定的卡什么都不动。
+       按头像文件名认卡（改角色名不会认错）；群聊没有单张卡，不参与。
+       ============================================================ */
+    function currentCard() {
+        try {
+            const c = ctx(), id = c && c.characterId;
+            const ch = (id !== undefined && id !== null && c.characters) ? c.characters[id] : null;
+            return ch && ch.avatar ? ch : null;
+        } catch (e) { return null; }
+    }
+    function cardBinds() {
+        const b = cfg().cardBinds;
+        return (b && typeof b === "object" && !Array.isArray(b)) ? b : {};
+    }
+    function presetById(kind, id) {
+        return id ? (getPresets(kind).find(function (p) { return p.id === id; }) || null) : null;
+    }
+    /* 切到这张卡绑定的那一套；返回动了哪几项（空数组 = 没绑定，或者本来就一致）。
+       绑定的某一项已经被删掉时跳过那一项，其余照切。 */
+    function applyCardBind() {
+        const card = currentCard(), b = card && cardBinds()[card.avatar];
+        if (!b) return [];
+        const done = [];
+        const st = presetById("style", b.style);
+        if (st && activePreset("style").id !== st.id) { switchPreset("style", st.id); done.push("画风「" + (st.name || "未命名") + "」"); }
+        if (st) {
+            /* 公共块挂在画风上：绑定的画风就位之后，再把这张卡的那一份挂上去 */
+            const want = String(b.common || "");
+            if (!want || commonById(want)) {
+                if (String(activePreset("style").common || "") !== want) {
+                    setStyleCommon(want);
+                    done.push(want ? "公共块「" + ((commonById(want) || {}).name || "未命名") + "」" : "公共块改为不挂");
+                }
+                if (want && cfg().commonId !== want) saveCritical("commonId", want);
+            }
+        }
+        const an = presetById("anchors", b.anchors);
+        if (an && activePreset("anchors").id !== an.id) { switchPreset("anchors", an.id); done.push("锚点「" + (an.name || "未命名") + "」"); }
+        if (done.length) { refreshPresetUI("style"); refreshPresetUI("anchors"); refreshCommonUI(); }
+        return done;
+    }
+    /* 打开或切聊天时调用：有绑定就切过去，顺手刷新面板里那一栏 */
+    function cardBindOnOpen() {
+        const card = currentCard(), b = card && cardBinds()[card.avatar];
+        if (!card || !b) { refreshCardBindUI(); return; }
+        const done = applyCardBind();
+        refreshCardBindUI();
+        if (done.length) setStatus("已按「" + (card.name || b.name || "这张卡") + "」的绑定切换：" + done.join("、"), C_OK);
+    }
+    /* 把这张卡现在选的画风、挂的公共块、角色锚点记下来 */
+    function bindCard() {
+        const card = currentCard();
+        if (!card) { setStatus("现在不是单个角色的聊天，没有可以绑定的角色卡", C_WARN); return; }
+        const st = activePreset("style");
+        const all = Object.assign({}, cardBinds());
+        all[card.avatar] = { name: String(card.name || ""), style: st.id, common: String(st.common || ""), anchors: activePreset("anchors").id };
+        saveCritical("cardBinds", all);
+        refreshCardBindUI();
+        setStatus("已绑定「" + (card.name || "这张卡") + "」：以后打开或切到这张卡的聊天时自动切换", C_OK);
+    }
+    function unbindCard() {
+        const card = currentCard();
+        if (!card || !cardBinds()[card.avatar]) return;
+        const all = Object.assign({}, cardBinds());
+        delete all[card.avatar];
+        saveCritical("cardBinds", all);
+        refreshCardBindUI();
+        setStatus("已解除「" + (card.name || "这张卡") + "」的绑定（现在的选择保持不动）", C_OK);
+    }
+    function refreshCardBindUI() {
+        const info = q("#sdg-cardbind-info"), bSave = q("#sdg-cardbind-save"), bClear = q("#sdg-cardbind-clear");
+        if (!info) return;
+        const card = currentCard();
+        if (!card) {
+            info.textContent = "现在不是单个角色的聊天（群聊，或还没打开角色卡），没有可以绑定的卡。";
+            if (bSave) bSave.disabled = true;
+            if (bClear) bClear.disabled = true;
+            return;
+        }
+        const b = cardBinds()[card.avatar], who = card.name || (b && b.name) || "这张卡";
+        if (bSave) bSave.disabled = false;
+        if (bClear) bClear.disabled = !b;
+        if (!b) {
+            info.textContent = "「" + who + "」还没绑定。先把画风、挂公共块、角色锚点选成这张卡要用的，再点「绑定到当前角色卡」。";
+            return;
+        }
+        const st = presetById("style", b.style), an = presetById("anchors", b.anchors), cb = b.common ? commonById(b.common) : null;
+        info.textContent = "「" + who + "」已绑定：画风「" + (st ? st.name || "未命名" : "已删除") + "」· 公共块「"
+            + (b.common ? (cb ? cb.name || "未命名" : "已删除") : "不挂") + "」· 锚点「" + (an ? an.name || "未命名" : "已删除") + "」";
     }
     function presetRowHTML(kind, title, extraBtns) {
         const P = PRESETS[kind], id = P.selId.slice(1);
@@ -6025,6 +6125,10 @@
                         '</div>') +
                         bigField("sdg-common-text", "", 5, "人物族裔 / 年龄、解剖与手、无文字水印、收尾句……", "内容") +
                         '<div class="sdg-hint">各画风共用，拼在画风后面；画风里写 {Common} 就放在那里。</div>') +
+                    foldHTML("cardbind", "🔗 角色绑定",
+                        '<div id="sdg-cardbind-info" class="sdg-hint"></div>' +
+                        '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
+                        '<div class="sdg-hint">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>') +
                     foldHTML("site", "🔌 提取站点",
                     siteRowHTML("ext") +
                     field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option></select>') +
@@ -6213,6 +6317,11 @@
 
         /* 画风 / 提取规则 / 角色锚点 预设 */
         bindPresets();
+
+        /* 角色绑定：画风 / 公共块 / 角色锚点 跟着角色卡走 */
+        const cbSave = q("#sdg-cardbind-save"); if (cbSave) cbSave.addEventListener("click", bindCard);
+        const cbClear = q("#sdg-cardbind-clear"); if (cbClear) cbClear.addEventListener("click", unbindCard);
+        refreshCardBindUI();
 
         /* 提取设置 */
         bindSite("ext");
@@ -6530,6 +6639,7 @@
         if (!panel) return;
         panelVisible = !!v;
         panel.classList.toggle("show", panelVisible);
+        if (panelVisible) refreshCardBindUI();   /* 角色可能改过名、绑定的预设可能改过名或被删 */
     }
     function togglePanel() { showPanel(!panelVisible); }
 
@@ -6629,6 +6739,8 @@
             });
             if (c.event_types.CHAT_CHANGED) {
                 c.eventSource.on(c.event_types.CHAT_CHANGED, function () {
+                    /* 1.8.38：先按这张卡的绑定把画风 / 公共块 / 角色锚点切好；出错了也不能耽误下面的清理 */
+                    try { cardBindOnOpen(); } catch (e) { log("角色绑定切换出错:", e && e.message); }
                     currentIdx = -1; layersFresh = false;
                     setPreview("");
                     /* 排队的自动提取/重试指向旧聊天的楼层号，换了聊天必须作废 */
@@ -6647,7 +6759,7 @@
             }
             if (c.event_types.APP_READY) {
                 c.eventSource.on(c.event_types.APP_READY, function () {
-                    setTimeout(function () { healChatRecoveredRefs(); applyKeepCutoff(); renderAllImages(); installMesButtons(); sweepExternalLinks(); }, 500);
+                    setTimeout(function () { try { cardBindOnOpen(); } catch (e) {} healChatRecoveredRefs(); applyKeepCutoff(); renderAllImages(); installMesButtons(); sweepExternalLinks(); }, 500);
                     setTimeout(function () { cleanupOldImages(false); }, 8000);
                 });
             }
@@ -6667,7 +6779,7 @@
             bindEvents();
             installMesButtonsObserver();
             /* 插件一加载就先把旧引用纠正、超限引用摘掉，再绘制——不用等切聊天 */
-            setTimeout(function () { healChatRecoveredRefs(); applyKeepCutoff(); renderAllImages(); installMesButtons(); sweepExternalLinks(); }, 800);
+            setTimeout(function () { try { cardBindOnOpen(); } catch (e) {} healChatRecoveredRefs(); applyKeepCutoff(); renderAllImages(); installMesButtons(); sweepExternalLinks(); }, 800);
             initialized = true;
             log("✓ 已加载 v" + VERSION);
         } catch (e) {
@@ -6702,7 +6814,8 @@
             genImageUnified, isModerationBlock, dropFloorImages, hasAnyImage, dropIfMarkersGone, healRecoveredUrl, healChatRecoveredRefs, applyKeepCutoff, sweepExternalLinks, replaceGalleryRef,
             parseChatResponse, callSubAI, runExtract, onStop, persistChat, generateForFloor, onRegenFloor,
             vertexRequestBody, vertexErrorText, tavernVertex, tavernVertexModels, fetchModels, testExtConnection,
-            normalizeImageToDataUrl, persistGenImage, generateImage
+            normalizeImageToDataUrl, persistGenImage, generateImage,
+            applyCardBind, cardBindOnOpen, bindCard, unbindCard, refreshCardBindUI, currentCard
         };
     }
 
