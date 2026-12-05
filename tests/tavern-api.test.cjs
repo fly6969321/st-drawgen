@@ -1,8 +1,8 @@
 /*
- * 酒馆 API 回归（v1.8.39）
- *  · 提取站点接口多一项「酒馆 API（沿用酒馆当前连接）」：地址和 Key 都用酒馆「API 连接」页当前选中的接口
- *  · 「拉取模型」让酒馆后端去查它当前接口的模型列表；提取请求交给酒馆后端转发
- *  · 三种接口各有各的模型；插件里那把 Key 不出现在酒馆 API 的任何请求里
+ * 酒馆 API 回归（v1.8.40）
+ *  · 提取站点接口选「酒馆 API」后，「酒馆连接」下拉列出酒馆 API 连接页「连接档案」里的全部档案
+ *  · 选哪个档案就拉哪个的模型、按哪个发提取请求；地址和 Key 用档案里存的那套，插件碰不到密钥
+ *  · 只收 chat/completions 类的档案；三种接口各有各的模型；插件里那把 Key 不出现在任何酒馆 API 请求里
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,40 +12,45 @@ const { JSDOM, VirtualConsole } = require('jsdom');
 const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 const clone = value => JSON.parse(JSON.stringify(value));
 
-/* 酒馆连接页上的模型下拉（上次连接成功时填好的那份） */
-const TAVERN_CONN_HTML =
-    '<select id="model_custom_select"><option value="relay-a">relay-a</option><option value="relay-b">relay-b</option></select>' +
+/* 酒馆「连接档案」的形状照 public/scripts/extensions/connection-manager/index.js 的 ConnectionProfile */
+const PROFILES = [
+    { id: 'p_keung', mode: 'cc', name: 'keung', api: 'custom', 'api-url': 'https://keung.test/v1', model: 'k-default', 'secret-id': 'sec-keung' },
+    { id: 'p_gg', mode: 'cc', name: 'gg', api: 'openai', 'api-url': '', model: 'gpt-4o', 'secret-id': 'sec-gg' },
+    { id: 'p_google', mode: 'cc', name: '谷歌', api: 'makersuite', 'api-url': '', model: 'gemini-2.5-flash', 'secret-id': 'sec-google' },
+    { id: 'p_claude', mode: 'cc', name: 'claude', api: 'claude', 'api-url': '', model: 'claude-sonnet-4-5', 'secret-id': 'sec-claude' },
+    { id: 'p_local', mode: 'tc', name: '本地Kobold', api: 'koboldcpp', 'api-url': 'http://127.0.0.1:5001', model: 'local', 'secret-id': 'sec-local' },
+    { id: 'p_broken', mode: 'cc', name: '没接口' },
+];
+/* 酒馆的接口表（照 slash-commands.js 的 CONNECT_API_MAP）：档案的 api → 属于哪一类、哪个接口 */
+const API_MAP = {
+    custom: { selected: 'openai', source: 'custom' }, openai: { selected: 'openai', source: 'openai' },
+    makersuite: { selected: 'openai', source: 'makersuite' }, claude: { selected: 'openai', source: 'claude' },
+    koboldcpp: { selected: 'textgenerationwebui', type: 'koboldcpp' },
+};
+/* 酒馆连接页上写死的模型下拉（上次连接成功时填好的那份） */
+const TAVERN_DOM =
     '<select id="model_claude_select"><option value="claude-sonnet-4-5">claude-sonnet-4-5</option><option value="claude-opus-4-1">claude-opus-4-1</option></select>' +
-    '<select id="model_google_select"><option value="gemini-2.5-flash">gemini-2.5-flash</option><option value="gemini-3.7-flash">gemini-3.7-flash</option></select>' +
-    '<select id="model_vertexai_select"><option value="gemini-2.5-flash">gemini-2.5-flash</option></select>';
+    '<select id="model_google_select"><option value="gemini-2.5-flash">gemini-2.5-flash</option><option value="gemini-3.7-flash">gemini-3.7-flash</option></select>';
 
-/* 酒馆当前的连接设置（ctx().chatCompletionSettings = oai_settings，自定义 OpenAI 兼容接口） */
-const TAVERN_CUSTOM = {
-    chat_completion_source: 'custom', custom_url: 'https://chat.relay.test/v1', custom_model: 'relay-a',
-    reverse_proxy: 'https://chat.relay.test/v1', proxy_password: 'TAVERN_PROXY_SECRET',
-    vertexai_auth_mode: 'express', vertexai_region: 'global', vertexai_express_project_id: '', vertexai_model: 'gemini-2.5-flash',
-    /* 酒馆自己的采样参数，不该被带进提取请求 */
-    openai_max_tokens: 999, temp_openai: 0.9, top_p_openai: 0.5,
+/* 酒馆后端查模型接口的应答形状：{ data: [{ id }] }；提取接口回 OpenAI 形状 */
+const statusReply = ids => {
+    const body = JSON.stringify({ data: ids.map(id => ({ id })) });
+    return { ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) };
 };
-
-/* 应答形状照 src/endpoints/backends/chat-completions.js（release 1.19.1）：/status 回 { data: [{ id }] }，
-   /generate 按来源回 OpenAI 形状；出错时回 { error: ... } */
-const jsonReply = (status, value) => {
-    const body = JSON.stringify(value);
-    return { ok: status >= 200 && status < 300, status, headers: { get: () => 'application/json' }, text: async () => body, json: async () => JSON.parse(body) };
+const chatReply = (text = 'a person in a room') => {
+    const body = JSON.stringify({ choices: [{ message: { content: text } }] });
+    return { ok: true, status: 200, text: async () => body, json: async () => JSON.parse(body) };
 };
-const okReply = text => jsonReply(200, { choices: [{ message: { content: text } }] });
-const statusReply = ids => jsonReply(200, { data: ids.map(id => ({ id })) });
+const serviceError = message => { const e = new Error('API request failed'); e.cause = new Error(message); return e; };
 
 function fixture(t, overrides = {}, opts = {}) {
-    const dom = new JSDOM('<!doctype html><body><div id="extensions_settings"></div><div id="chat"></div><textarea id="send_textarea"></textarea>' +
-        (opts.noTavernUi ? '' : TAVERN_CONN_HTML) + '</body>', {
+    const dom = new JSDOM('<!doctype html><body><div id="extensions_settings"></div><div id="chat"></div><textarea id="send_textarea"></textarea>' + TAVERN_DOM + '</body>', {
         url: 'https://tavern.test/', runScripts: 'outside-only',
         virtualConsole: new VirtualConsole().on('jsdomError', error => { throw error; }),
     });
     t.after(() => dom.window.close());
-    const w = dom.window, timers = [], calls = [];
-    w.setTimeout = fn => (timers.push(fn), timers.length);
+    const w = dom.window, timers = [], calls = [], svcCalls = [], handlers = {};
+    w.setTimeout = (fn, ms) => (timers.push({ fn, ms }), timers.length);
     w.clearTimeout = () => {};
     w.confirm = () => true;
     w.prompt = (_msg, def) => opts.promptAnswer || def;
@@ -53,23 +58,33 @@ function fixture(t, overrides = {}, opts = {}) {
         sdgBuiltinSeeded17: true, extEndpoint: 'https://extract.test/v1', extModel: 'relay-model',
         extKey: 'PRIVATE_EXTRACT_KEY', autoExtract: false, autoGenerate: false, requestTimeout: 0,
     }, overrides);
+    const extensionSettings = { 'st-drawgen': settings };
+    if (!opts.noProfiles) extensionSettings.connectionManager = { profiles: clone(opts.profiles || PROFILES), selectedProfile: opts.selected === undefined ? 'p_keung' : opts.selected };
     const context = {
-        chat: [], extensionSettings: { 'st-drawgen': settings },
-        chatCompletionSettings: opts.tavern === undefined ? clone(TAVERN_CUSTOM) : opts.tavern,
-        mainApi: opts.mainApi === undefined ? 'openai' : opts.mainApi,
-        saveSettings() {}, saveSettingsDebounced() {},
+        chat: [], extensionSettings, saveSettings() {}, saveSettingsDebounced() {},
         getRequestHeaders: () => ({ 'Content-Type': 'application/json', 'X-CSRF-Token': 'csrf-test' }),
+        event_types: { CONNECTION_PROFILE_CREATED: 'CONNECTION_PROFILE_CREATED', CONNECTION_PROFILE_UPDATED: 'CONNECTION_PROFILE_UPDATED', CONNECTION_PROFILE_DELETED: 'CONNECTION_PROFILE_DELETED' },
+        eventSource: { on(name, handler) { (handlers[name] = handlers[name] || []).push(handler); } },
     };
-    if (opts.substituteParams) context.substituteParams = opts.substituteParams;
-    if (opts.noRequestHeaders) delete context.getRequestHeaders;
+    if (!opts.noMap) context.CONNECT_API_MAP = API_MAP;
+    /* 酒馆给扩展留的接口（ConnectionManagerRequestService.sendRequest）的替身：记下调用，按 opts.service 回 */
+    if (!opts.noService) {
+        context.ConnectionManagerRequestService = {
+            async sendRequest(profileId, prompt, maxTokens, custom, overridePayload) {
+                const call = { profileId, prompt, maxTokens, custom, overridePayload };
+                svcCalls.push(call);
+                return opts.service ? opts.service(call) : { choices: [{ message: { content: 'a person in a room' } }] };
+            },
+        };
+    }
     w.SillyTavern = { getContext: () => context };
-    let reply = opts.reply || (url => (url.endsWith('/status') ? statusReply(['relay-a', 'relay-b', 'relay-c']) : okReply('a person in a room')));
+    let reply = opts.reply || (url => (url.endsWith('/status') ? statusReply(['k-default', 'k-vision', 'k-pro']) : chatReply()));
     w.fetch = async (url, options) => {
         calls.push({ url: String(url), method: options.method, headers: options.headers, body: options.body ? JSON.parse(options.body) : null });
         return reply(String(url));
     };
     w.eval(source);
-    timers.shift()();
+    timers.shift().fn();
     const $ = sel => w.document.querySelector(sel);
     const fire = (sel, value, type = 'change') => {
         const el = $(sel);
@@ -77,23 +92,26 @@ function fixture(t, overrides = {}, opts = {}) {
         el.value = value;
         el.dispatchEvent(new w.Event(type, { bubbles: true }));
     };
+    const tavernList = () => context.extensionSettings.connectionManager.profiles;
     return {
-        w, settings, debug: w.__sdgDebug, calls, $, fire,
+        w, settings, context, debug: w.__sdgDebug, calls, svcCalls, timers, $, fire,
         setReply(fn) { reply = fn; },
         status: () => ($('#sdg-status') || {}).textContent || '',
         profile: () => w.__sdgDebug.activeProfile('ext'),
         extract: () => w.__sdgDebug.callSubAI('角色走进房间', '', null),
         fetchModels: () => w.__sdgDebug.fetchModels('ext'),
         useTavern() { fire('#sdg-ext-api', 'tavern'); },
+        profileOptions: () => Array.from($('#sdg-ext-tavern-profile').options).map(o => [o.value, o.textContent]),
+        emit: name => { for (const handler of handlers[name] || []) handler(); },
+        tavernProfile: id => tavernList().find(p => p.id === id),
+        removeTavernProfile: id => { const list = tavernList(); list.splice(list.findIndex(p => p.id === id), 1); },
     };
 }
 
-test('默认仍是 OpenAI 兼容：接口下拉多了「酒馆 API」但不选，酒馆那组框不显示，老配置照常直连', async t => {
+test('默认仍是 OpenAI 兼容：接口下拉有「酒馆 API」但不选，酒馆那组框不显示，老配置照常直连', async t => {
     const f = fixture(t);
     const options = Array.from(f.$('#sdg-ext-api').options).map(o => [o.value, o.textContent]);
-    assert.deepEqual(options, [
-        ['openai', 'OpenAI 兼容'], ['vertex', 'Vertex 直连'], ['tavern', '酒馆 API（沿用酒馆当前连接）'],
-    ]);
+    assert.deepEqual(options, [['openai', 'OpenAI 兼容'], ['vertex', 'Vertex 直连'], ['tavern', '酒馆 API（选酒馆里的连接档案）']]);
     assert.equal(f.$('#sdg-ext-api').value, 'openai');
     assert.equal(f.$('#sdg-ext-box-tavern').style.display, 'none');
     assert.equal(f.$('#sdg-ext-box-openai').style.display, '');
@@ -102,436 +120,298 @@ test('默认仍是 OpenAI 兼容：接口下拉多了「酒馆 API」但不选�
     assert.equal(f.calls[0].url, 'https://extract.test/v1/chat/completions');
     assert.equal(f.calls[0].body.model, 'relay-model');
     assert.equal(f.calls[0].headers.Authorization, 'Bearer PRIVATE_EXTRACT_KEY');
-    assert.equal(f.calls[0].body.chat_completion_source, undefined);
-    assert.equal(f.profile().tvModel, '', '新站点带上酒馆 API 的模型字段，默认是空的');
+    assert.equal(f.svcCalls.length, 0, '不碰酒馆的接口');
+    assert.equal(f.profile().tvProfile, '');
+    assert.equal(f.profile().tvModel, '');
 });
 
-test('切到酒馆 API：地址 / Key 框收起，显示酒馆当前连接的信息，默认模型 = 酒馆里的当前模型；不发请求', t => {
+test('切到酒馆 API：地址 / Key 框收起，「酒馆连接」下拉列出酒馆全部连接档案，默认用酒馆里当前选中的那个', t => {
     const f = fixture(t);
     f.useTavern();
     assert.equal(f.settings.extApi, 'tavern');
-    assert.equal(f.$('#sdg-ext-api').value, 'tavern');
-    assert.equal(f.$('#sdg-ext-box-tavern').style.display, '');
     assert.equal(f.$('#sdg-ext-box-openai').style.display, 'none');
     assert.equal(f.$('#sdg-ext-box-vertex').style.display, 'none');
-    assert.match(f.$('#sdg-ext-tavern-info').textContent, /^酒馆当前接口：自定义（OpenAI 兼容） · https:\/\/chat\.relay\.test\/v1 · 酒馆里的模型：relay-a$/);
-    assert.equal(f.$('#sdg-ext-tavern-warn').style.display, 'none', '酒馆连的是 chat/completions 类接口，不显示那条提醒');
-    assert.equal(f.$('#sdg-ext-model').value, 'relay-a');
-    assert.equal(f.settings.tvModel, 'relay-a');
-    assert.equal(f.profile().tvModel, 'relay-a');
-    assert.equal(f.settings.extModel, 'relay-model', 'OpenAI 兼容那份模型不动');
-    assert.equal(f.settings.extKey, 'PRIVATE_EXTRACT_KEY', 'OpenAI 兼容那份 Key 原地保留，只是不用');
-    assert.ok(/接口：酒馆 API（沿用酒馆当前连接）/.test(f.status()), f.status());
-    assert.equal(f.calls.length, 0, '切接口不发任何请求');
-
-    /* 走反代的接口：信息行显示反代地址 */
-    const proxied = fixture(t, {}, { tavern: { chat_completion_source: 'openai', reverse_proxy: 'https://rp.test/v1', openai_model: 'gpt-4o' } });
-    proxied.useTavern();
-    assert.match(proxied.$('#sdg-ext-tavern-info').textContent, /^酒馆当前接口：OpenAI · 反代 https:\/\/rp\.test\/v1 · 酒馆里的模型：gpt-4o$/);
-    assert.equal(proxied.settings.tvModel, 'gpt-4o');
-
-    /* 酒馆还没连过接口：说清去哪连，模型留空 */
-    const blank = fixture(t, {}, { tavern: {}, noTavernUi: true });
-    blank.useTavern();
-    assert.match(blank.$('#sdg-ext-tavern-info').textContent, /先在酒馆「API 连接」页选好接口/);
-    assert.equal(blank.settings.tvModel, '');
-});
-
-test('拉取模型：让酒馆后端去查它当前接口的模型列表，请求头是酒馆的，不带插件里的 Key', async t => {
-    const f = fixture(t);
-    f.useTavern();
-    await f.fetchModels();
-    assert.equal(f.calls.length, 1);
-    const call = f.calls[0];
-    assert.equal(call.url, '/api/backends/chat-completions/status');
-    assert.equal(call.method, 'POST');
-    assert.equal(call.headers['X-CSRF-Token'], 'csrf-test');
-    assert.equal(call.headers.Authorization, undefined);
-    assert.deepEqual(call.body, { chat_completion_source: 'custom', custom_url: 'https://chat.relay.test/v1' });
-    assert.ok(!JSON.stringify(call).includes('PRIVATE_EXTRACT_KEY'), '插件里那把 Key 不出现在请求里');
-    assert.deepEqual(clone(f.profile().tvModels), ['relay-a', 'relay-b', 'relay-c']);
-    assert.deepEqual(Array.from(f.$('#sdg-ext-model-sel').options).map(o => o.value), ['relay-a', 'relay-b', 'relay-c', '__manual__']);
-    assert.equal(f.$('#sdg-ext-model-sel').value, 'relay-a', '默认选中酒馆里的当前模型');
-    assert.deepEqual(clone(f.profile().models || []), [], 'OpenAI 兼容那份模型列表不动');
-    assert.ok(/已拉到酒馆当前接口的 3 个模型/.test(f.status()), f.status());
-});
-
-test('下拉里选一个 / 点 ✎ 手填：存进这个站点，之后的提取请求就用它', async t => {
-    const f = fixture(t);
-    f.useTavern();
-    await f.fetchModels();
-    f.fire('#sdg-ext-model-sel', 'relay-c');
-    assert.equal(f.settings.tvModel, 'relay-c');
-    assert.equal(f.profile().tvModel, 'relay-c');
-    assert.equal(f.$('#sdg-ext-model').value, 'relay-c');
-    await f.extract();
-    assert.equal(f.calls.at(-1).url, '/api/backends/chat-completions/generate');
-    assert.equal(f.calls.at(-1).body.model, 'relay-c');
-
-    f.fire('#sdg-ext-model', 'relay-manual');
-    await f.extract();
-    assert.equal(f.calls.at(-1).body.model, 'relay-manual', '手填模型可用');
-    assert.equal(f.profile().tvModel, 'relay-manual');
-});
-
-test('酒馆 API 提取：只发一次，交给酒馆后端转发，带连接信息和所选模型，不带插件里的 Key 和酒馆的采样参数', async t => {
-    const f = fixture(t);
-    f.useTavern();
-    assert.equal(await f.extract(), 'a person in a room');
-    assert.equal(f.calls.length, 1);
-    const call = f.calls[0];
-    assert.equal(call.url, '/api/backends/chat-completions/generate');
-    assert.equal(call.headers['X-CSRF-Token'], 'csrf-test');
-    assert.equal(call.headers.Authorization, undefined);
-    const b = call.body;
-    assert.equal(b.chat_completion_source, 'custom');
-    assert.equal(b.custom_url, 'https://chat.relay.test/v1');
-    assert.equal(b.reverse_proxy, undefined, '自定义接口不走反代：酒馆里别的接口留下的反代地址不带（带了酒馆后端会找错密钥）');
-    assert.equal(b.proxy_password, undefined);
-    assert.equal(b.model, 'relay-a');
-    assert.equal(b.temperature, 0.4);
-    assert.equal(b.stream, false);
-    assert.equal(b.max_tokens, undefined, '不限制输出上限');
-    assert.equal(b.openai_max_tokens, undefined, '酒馆自己的采样参数不带');
-    assert.equal(b.temp_openai, undefined);
-    assert.equal(b.top_p_openai, undefined);
-    assert.equal(b.vertexai_region, undefined, '别的接口的连接信息不带');
-    assert.equal(b.custom_include_body, undefined, '空的不带');
-    assert.equal(b.use_sysprompt, undefined, 'OpenAI 形状的接口不用带酒馆后端的那两个开关');
-    assert.equal(b.reasoning_effort, undefined);
-    assert.deepEqual(b.messages.map(m => m.role), ['system', 'user']);
-    assert.ok(b.messages[1].content.includes('角色走进房间'));
-    assert.ok(!JSON.stringify(call).includes('PRIVATE_EXTRACT_KEY'), '插件里那把 Key 不出现在酒馆 API 的请求里');
-});
-
-test('连接信息按接口带（照酒馆自己的分组）：只带当前接口那几项，别的接口留下的不带', async t => {
-    /* 酒馆里各种接口都配过一点：每一项只应在它自己的接口上被带出去 */
-    const tavern = {
-        chat_completion_source: 'openai', reverse_proxy: 'https://rp.test/v1', proxy_password: 'RP_SECRET', openai_model: 'gpt-4o',
-        custom_url: 'https://stale.test/v1', custom_include_headers: 'X-Stale: 1', custom_include_body: '{"a":1}', custom_exclude_body: '',
-        azure_base_url: 'https://x.openai.azure.com', azure_deployment_name: 'dep', azure_api_version: '2024-02-15-preview',
-        vertexai_auth_mode: 'full', vertexai_region: 'us-east4', vertexai_express_project_id: 'stale-proj',
-        zai_endpoint: 'coding', minimax_endpoint: 'cn', siliconflow_endpoint: 'cn', pollinations_endpoint: 'anonymous',
-        workers_ai_account_id: 'acc', nanogpt_provider: 'inc', nanogpt_payg_override: 'y',
-    };
-    const f = fixture(t, {}, { tavern });
-    const s = f.w.SillyTavern.getContext().chatCompletionSettings;
-    /* 插件里的对象生在酒馆页面那一侧，比较前先过一遍 JSON（同 vertex 测试的 clone） */
-    const body = source => { s.chat_completion_source = source; return clone(f.debug.tavernConnBody()); };
-    const proxy = { reverse_proxy: 'https://rp.test/v1', proxy_password: 'RP_SECRET' };
-    assert.deepEqual(body('openai'), Object.assign({ chat_completion_source: 'openai' }, proxy), '走反代的接口带反代地址');
-    assert.deepEqual(body('groq'), { chat_completion_source: 'groq' }, '不走反代的接口：酒馆里留着的反代地址不带');
-    assert.deepEqual(body('openrouter'), { chat_completion_source: 'openrouter' });
-    assert.deepEqual(body('claude'), Object.assign({ chat_completion_source: 'claude' }, proxy));
-    assert.deepEqual(body('custom'), { chat_completion_source: 'custom', custom_url: 'https://stale.test/v1', custom_include_body: '{"a":1}', custom_include_headers: 'X-Stale: 1' });
-    assert.deepEqual(body('vertexai'), Object.assign({ chat_completion_source: 'vertexai', vertexai_auth_mode: 'full', vertexai_region: 'us-east4', vertexai_express_project_id: 'stale-proj' }, proxy));
-    assert.deepEqual(body('azure_openai'), { chat_completion_source: 'azure_openai', azure_base_url: 'https://x.openai.azure.com', azure_deployment_name: 'dep', azure_api_version: '2024-02-15-preview' });
-    assert.deepEqual(body('zai'), Object.assign({ chat_completion_source: 'zai', zai_endpoint: 'coding' }, proxy));
-    assert.deepEqual(body('minimax'), { chat_completion_source: 'minimax', minimax_endpoint: 'cn' });
-    assert.deepEqual(body('siliconflow'), { chat_completion_source: 'siliconflow', siliconflow_endpoint: 'cn' });
-    assert.deepEqual(body('pollinations'), { chat_completion_source: 'pollinations', pollinations_endpoint: 'anonymous' });
-    assert.deepEqual(body('workers_ai'), { chat_completion_source: 'workers_ai', workers_ai_account_id: 'acc' });
-    assert.deepEqual(body('nanogpt'), { chat_completion_source: 'nanogpt', nanogpt_provider: 'inc', nanogpt_payg_override: 'y' });
-    assert.deepEqual(body('deepseek'), Object.assign({ chat_completion_source: 'deepseek' }, proxy));
-
-    /* 空值不带（酒馆后端自己有默认值） */
-    s.vertexai_region = ''; s.vertexai_express_project_id = ''; s.custom_include_body = '';
-    assert.deepEqual(body('vertexai'), Object.assign({ chat_completion_source: 'vertexai', vertexai_auth_mode: 'full' }, proxy));
-
-    /* 反代地址清空了：反代密码也不再单独往外带 */
-    s.reverse_proxy = '';
-    assert.deepEqual(body('openai'), { chat_completion_source: 'openai' });
-    s.reverse_proxy = 'https://rp.test/v1';
-
-    /* 整条链路：酒馆连着反代的 OpenAI 时，查模型和提取都带反代地址 */
-    s.chat_completion_source = 'openai';
-    f.useTavern();
-    await f.fetchModels();
-    assert.deepEqual(f.calls.at(-1).body, Object.assign({ chat_completion_source: 'openai' }, proxy));
-    await f.extract();
-    assert.deepEqual(f.calls.at(-1).body, Object.assign({ chat_completion_source: 'openai', model: 'gpt-4o', temperature: 0.4, stream: false }, proxy, {
-        messages: f.calls.at(-1).body.messages,
-    }));
-    assert.equal(f.calls.at(-1).body.custom_url, undefined);
-});
-
-test('自定义接口的附加请求头 / 请求体：照酒馆的做法先替换里面的酒馆宏再发', async t => {
-    const tavern = Object.assign(clone(TAVERN_CUSTOM), { custom_include_headers: 'X-User: {{user}}', custom_include_body: '{"top_k": 5}' });
-    const f = fixture(t, {}, { tavern, substituteParams: v => String(v).replace(/\{\{user\}\}/g, 'Alice') });
-    f.useTavern();
-    await f.extract();
-    assert.equal(f.calls.at(-1).body.custom_include_headers, 'X-User: Alice');
-    assert.equal(f.calls.at(-1).body.custom_include_body, '{"top_k": 5}');
-
-    /* 酒馆没给宏替换函数：原样发 */
-    const plain = fixture(t, {}, { tavern });
-    plain.useTavern();
-    await plain.extract();
-    assert.equal(plain.calls.at(-1).body.custom_include_headers, 'X-User: {{user}}');
-});
-
-test('接口来回切：三种接口各有各的模型，互不覆盖；酒馆的模型只抄一次', async t => {
-    const f = fixture(t);
-    f.useTavern();
-    f.fire('#sdg-ext-model', 'relay-c');
-    f.fire('#sdg-ext-api', 'openai');
-    assert.equal(f.$('#sdg-ext-model').value, 'relay-model');
-    assert.equal(f.$('#sdg-ext-endpoint').value, 'https://extract.test/v1');
-    assert.equal(f.$('#sdg-ext-box-tavern').style.display, 'none');
-    assert.equal(f.$('#sdg-ext-box-openai').style.display, '');
-    await f.extract();
-    assert.equal(f.calls.at(-1).url, 'https://extract.test/v1/chat/completions');
-    assert.equal(f.calls.at(-1).body.model, 'relay-model');
-    f.fire('#sdg-ext-api', 'vertex');
-    assert.equal(f.$('#sdg-ext-box-tavern').style.display, 'none');
-    await f.extract();
-    assert.equal(f.calls.at(-1).body.chat_completion_source, 'vertexai');
-    f.fire('#sdg-ext-api', 'tavern');
-    assert.equal(f.$('#sdg-ext-box-openai').style.display, 'none');
-    assert.equal(f.$('#sdg-ext-model').value, 'relay-c', '第二次切回来不被酒馆的当前模型盖掉');
-    assert.equal(f.profile().model, 'relay-model');
-    assert.equal(f.profile().vxModel, 'gemini-2.5-flash');
-    await f.extract();
-    assert.equal(f.calls.at(-1).body.chat_completion_source, 'custom');
-    assert.equal(f.calls.at(-1).body.model, 'relay-c');
-});
-
-test('接口跟站点走：每个站点各用各的，重载后保留', async t => {
-    const f = fixture(t, {}, { promptAnswer: '酒馆站' });
-    const firstId = f.profile().id;
-    f.$('#sdg-ext-site-add').click();
-    assert.equal(f.$('#sdg-ext-api').value, 'openai', '新建站点默认 OpenAI 兼容');
-    f.useTavern();
-    f.fire('#sdg-ext-model', 'relay-b');
-    const tavernId = f.profile().id;
-    assert.notEqual(tavernId, firstId);
-    f.fire('#sdg-ext-site', firstId);
-    assert.equal(f.settings.extApi, 'openai');
-    assert.equal(f.$('#sdg-ext-box-tavern').style.display, 'none');
-    await f.extract();
-    assert.equal(f.calls.at(-1).url, 'https://extract.test/v1/chat/completions');
-    f.fire('#sdg-ext-site', tavernId);
-    assert.equal(f.settings.extApi, 'tavern');
-    assert.equal(f.$('#sdg-ext-api').value, 'tavern');
     assert.equal(f.$('#sdg-ext-box-tavern').style.display, '');
-    assert.equal(f.$('#sdg-ext-model').value, 'relay-b');
-    await f.extract();
-    assert.equal(f.calls.at(-1).url, '/api/backends/chat-completions/generate');
-    assert.equal(f.calls.at(-1).body.model, 'relay-b');
+    /* 文本补全类（本地Kobold）和没记接口的档案不列 */
+    assert.deepEqual(f.profileOptions(), [['p_keung', 'keung'], ['p_gg', 'gg'], ['p_google', '谷歌'], ['p_claude', 'claude']]);
+    assert.equal(f.$('#sdg-ext-tavern-profile').value, 'p_keung', '默认 = 酒馆「连接档案」里当前选中的');
+    assert.equal(f.settings.tvProfile, 'p_keung');
+    assert.equal(f.profile().tvProfile, 'p_keung');
+    assert.equal(f.$('#sdg-ext-model').value, 'k-default', '模型默认用档案里记的');
+    assert.equal(f.$('#sdg-ext-tavern-info').textContent, '酒馆档案：keung · https://keung.test/v1 · 档案里的模型：k-default');
+    assert.equal(f.settings.extModel, 'relay-model', 'OpenAI 兼容那份模型不动');
+    assert.equal(f.settings.extKey, 'PRIVATE_EXTRACT_KEY', 'OpenAI 兼容那份 Key 原地保留');
+    assert.ok(/接口：酒馆 API/.test(f.status()), f.status());
+    assert.equal(f.calls.length + f.svcCalls.length, 0, '切接口不发任何请求');
 
-    const reloaded = fixture(t, clone(f.settings));
-    assert.equal(reloaded.$('#sdg-ext-api').value, 'tavern');
-    assert.equal(reloaded.$('#sdg-ext-model').value, 'relay-b');
-    await reloaded.extract();
-    assert.equal(reloaded.calls.at(-1).body.chat_completion_source, 'custom');
-    assert.equal(reloaded.calls.at(-1).body.model, 'relay-b');
+    const pickGg = fixture(t, {}, { selected: 'p_gg' });
+    pickGg.fire('#sdg-ext-api', 'tavern');
+    assert.equal(pickGg.settings.tvProfile, 'p_gg');
+    /* 酒馆里当前选中的是文本补全类档案：用列表里第一个 */
+    const pickLocal = fixture(t, {}, { selected: 'p_local' });
+    pickLocal.fire('#sdg-ext-api', 'tavern');
+    assert.equal(pickLocal.settings.tvProfile, 'p_keung');
 });
 
-test('站点报错：状态码在前 + 酒馆后端给得出的原话，常见的几句配上往哪查；只发一次不重试', async t => {
+test('换一个档案：存进站点，模型跟着换成那个档案的，说明行跟着变', t => {
     const f = fixture(t);
     f.useTavern();
-    /* 酒馆后端把站点的错误包成 500 返回 */
-    f.setReply(() => jsonReply(500, { error: { message: 'Bad Request' } }));
-    await assert.rejects(f.extract(), e => {
-        assert.ok(e.message.startsWith('酒馆 API 报错 500：Bad Request——站点拒了这次请求'), e.message);
-        assert.ok(e.message.includes('站点的原话拿不到'), e.message);
-        return true;
-    });
-    assert.equal(f.calls.length, 1);
-
-    /* 站点出错时酒馆后端的常见回法：HTTP 200 + 只有一句状态文字（站点的原话被它吞了） */
-    f.setReply(() => jsonReply(200, { error: { message: 'Unauthorized', quota_error: false } }));
-    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错：Unauthorized——Key 不对，或者这个接口的 Key 没在酒馆「API 连接」页存好（经酒馆后端转发，站点的原话拿不到）$/);
-
-    /* 酒馆标了额度不足 */
-    f.setReply(() => jsonReply(200, { error: { message: 'Too Many Requests', quota_error: true } }));
-    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错：Too Many Requests——额度用完了（经酒馆后端转发，站点的原话拿不到）$/);
-
-    /* 谷歌系接口：酒馆后端把站点的原话和状态代号带出来了 */
-    f.setReply(() => ({ ok: false, status: 500, text: async () => JSON.stringify({ error: { code: 429, message: 'Resource exhausted. Please try again later.', status: 'RESOURCE_EXHAUSTED' } }) }));
-    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错 500：Resource exhausted\. Please try again later\.（RESOURCE_EXHAUSTED）（经酒馆后端转发，站点的原话拿不到）$/);
-
-    /* 整个返回就是一句话，不在常见的那几句里：原样带出，不乱猜 */
-    f.setReply(() => jsonReply(502, 'Gateway time-out'));
-    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错 502：Gateway time-out（经酒馆后端转发，站点的原话拿不到）$/);
-
-    /* 返回的不是 JSON：带上原始返回的开头 */
-    f.setReply(() => ({ ok: false, status: 503, text: async () => '<html><body>Service Unavailable</body></html>' }));
-    await assert.rejects(f.extract(), e => {
-        assert.ok(e.message.startsWith('酒馆 API 报错 503：酒馆后端没给原因；原始返回：<html>'), e.message);
-        return true;
-    });
+    f.fire('#sdg-ext-tavern-profile', 'p_gg');
+    assert.equal(f.settings.tvProfile, 'p_gg');
+    assert.equal(f.profile().tvProfile, 'p_gg');
+    assert.equal(f.settings.tvModel, 'gpt-4o');
+    assert.equal(f.$('#sdg-ext-model').value, 'gpt-4o');
+    assert.equal(f.$('#sdg-ext-tavern-info').textContent, '酒馆档案：gg · 官方地址 · 档案里的模型：gpt-4o');
+    assert.ok(/酒馆连接：gg/.test(f.status()), f.status());
 });
 
-test('酒馆里没存这个接口的 Key：400 时提示去哪存；200 + error 也当失败，不当成功', async t => {
+test('拉取模型：让酒馆后端按这个档案去查，带上档案的接口类型、密钥编号和地址；下拉里选，已选的不换', async t => {
     const f = fixture(t);
     f.useTavern();
-    f.setReply(() => jsonReply(400, { error: true }));
-    await assert.rejects(f.extract(), e => {
-        assert.ok(e.message.startsWith('酒馆 API 报错 400：酒馆后端没给原因'), e.message);
-        assert.ok(e.message.includes('Key 没在酒馆「API 连接」页存好'), e.message);
-        return true;
-    });
-
-    /* 站点没给正文（被拦 / 空回复）：酒馆后端回 200 + error */
-    f.setReply(() => jsonReply(200, { error: { message: 'Provider returned no candidate\nPrompt was blocked' } }));
-    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错：Provider returned no candidate[\s\S]*Prompt was blocked（经酒馆后端转发，站点的原话拿不到）$/);
-});
-
-test('没选模型 / 拿不到请求头 / 酒馆没连接口 / 文本补全类接口：不发请求，直接说清原因（配置问题不乱报成站点出错）', async t => {
-    const empty = fixture(t, {}, { tavern: {}, noTavernUi: true });
-    empty.useTavern();
-    await assert.rejects(empty.extract(), /请先选择酒馆 API 的模型/);
-    assert.equal(empty.calls.length, 0);
-
-    const old = fixture(t, {}, { noRequestHeaders: true });
-    old.useTavern();
-    await assert.rejects(old.extract(), /用不了酒馆 API/);
-    assert.equal(old.calls.length, 0);
-
-    const unlinked = fixture(t, { tvModel: 'some-model' }, { tavern: {}, noTavernUi: true });
-    unlinked.fire('#sdg-ext-api', 'tavern');
-    await assert.rejects(unlinked.extract(), /^Error: 请先选择酒馆的 API 连接：[\s\S]*去酒馆「API 连接」页选好接口并连接一次$/);
-    assert.equal(unlinked.calls.length, 0);
-
-    const text = fixture(t, {}, { mainApi: 'kobold' });
-    text.useTavern();
-    assert.equal(text.$('#sdg-ext-tavern-warn').style.display, '', '面板上显示那条用不了的提醒');
-    await assert.rejects(text.extract(), /^Error: 请先选择 chat\/completions 类的接口：酒馆现在连的是文本补全类接口（kobold）/);
-    assert.equal(text.calls.length, 0);
-    await text.debug.testExtConnection();
-    assert.equal(text.calls.length, 0);
-    assert.ok(/文本补全类接口（kobold）/.test(text.status()), text.status());
-});
-
-test('酒馆后端查不了模型列表时：退回读连接页的模型下拉', async t => {
-    const f = fixture(t, {}, { reply: () => jsonReply(500, { error: { message: 'No api key found for custom' } }) });
-    f.useTavern();
+    f.fire('#sdg-ext-model-sel', 'k-default');          /* 先拉之前下拉里只有档案那个模型 */
     await f.fetchModels();
     assert.equal(f.calls.length, 1);
     assert.equal(f.calls[0].url, '/api/backends/chat-completions/status');
-    assert.deepEqual(clone(f.profile().tvModels), ['relay-a', 'relay-b']);
-    assert.deepEqual(Array.from(f.$('#sdg-ext-model-sel').options).map(o => o.value), ['relay-a', 'relay-b', '__manual__']);
-    assert.equal(f.$('#sdg-ext-model-sel').value, 'relay-a');
-    assert.ok(/已拉到酒馆当前接口的 2 个模型/.test(f.status()), f.status());
+    assert.equal(f.calls[0].method, 'POST');
+    assert.equal(f.calls[0].headers['X-CSRF-Token'], 'csrf-test', '请求头是酒馆的');
+    assert.deepEqual(f.calls[0].body, { chat_completion_source: 'custom', secret_id: 'sec-keung', custom_url: 'https://keung.test/v1' });
+    assert.ok(!JSON.stringify(f.calls).includes('PRIVATE_EXTRACT_KEY'), '插件里那把 Key 不出现在请求里');
+    assert.deepEqual(clone(f.profile().tvModels), ['k-default', 'k-vision', 'k-pro']);
+    assert.deepEqual(Array.from(f.$('#sdg-ext-model-sel').options).map(o => o.value), ['k-default', 'k-vision', 'k-pro', '__manual__']);
+    assert.equal(f.$('#sdg-ext-model-sel').value, 'k-default', '已选的模型不被换掉');
+    assert.ok(/已拉到「keung」的 3 个模型/.test(f.status()), f.status());
+    assert.deepEqual(clone(f.profile().models || []), [], 'OpenAI 兼容那份模型列表不动');
 
-    /* 两边都读不到：提示手填 */
-    const none = fixture(t, {}, { tavern: { chat_completion_source: 'custom', custom_model: '' }, noTavernUi: true, reply: () => jsonReply(500, { error: true }) });
-    none.useTavern();
-    await none.fetchModels();
-    assert.ok(/没拉到酒馆当前接口的模型/.test(none.status()), none.status());
-    assert.ok(/点 ✎ 手填/.test(none.status()), none.status());
-    assert.deepEqual(clone(none.profile().tvModels || []), []);
-});
-
-test('Claude 这类酒馆自己不查模型的接口：只读连接页的下拉，不发网络请求', async t => {
-    const f = fixture(t, {}, { tavern: { chat_completion_source: 'claude', claude_model: 'claude-opus-4-1' } });
-    f.useTavern();
-    assert.equal(f.settings.tvModel, 'claude-opus-4-1', '默认模型取酒馆里的 Claude 当前模型');
+    /* OpenAI 档案：没有地址可带 */
+    f.fire('#sdg-ext-tavern-profile', 'p_gg');
     await f.fetchModels();
-    assert.equal(f.calls.length, 0, '不去打酒馆后端查模型的接口');
-    assert.deepEqual(clone(f.profile().tvModels), ['claude-sonnet-4-5', 'claude-opus-4-1']);
-    assert.equal(f.$('#sdg-ext-model-sel').value, 'claude-opus-4-1');
-    assert.match(f.$('#sdg-ext-tavern-info').textContent, /^酒馆当前接口：Claude · 官方地址 · 酒馆里的模型：claude-opus-4-1$/);
+    assert.deepEqual(f.calls.at(-1).body, { chat_completion_source: 'openai', secret_id: 'sec-gg' });
+    assert.equal(f.$('#sdg-ext-model-sel').value, 'gpt-4o');
+});
+
+test('查不到模型列表时：退回读酒馆连接页上那份下拉；档案里记的模型一定在列表里', async t => {
+    /* Claude 酒馆自己不查模型：直接读下拉 */
+    const f = fixture(t);
+    f.tavernProfile('p_claude').model = 'claude-custom';
+    f.useTavern();
+    f.fire('#sdg-ext-tavern-profile', 'p_claude');
+    await f.fetchModels();
+    assert.equal(f.calls.length, 0, '不去打酒馆后端');
+    assert.deepEqual(clone(f.profile().tvModels), ['claude-custom', 'claude-sonnet-4-5', 'claude-opus-4-1']);
+
+    /* 谷歌档案后端查失败（比如没存 Key）：也退回读下拉（AI Studio 那个下拉的 id 是 model_google_select） */
+    const g = fixture(t, {}, { reply: () => ({ ok: false, status: 500, text: async () => '{"error":true}' }) });
+    g.fire('#sdg-ext-api', 'tavern');
+    g.fire('#sdg-ext-tavern-profile', 'p_google');
+    await g.fetchModels();
+    assert.equal(g.calls.length, 1);
+    assert.deepEqual(g.calls[0].body, { chat_completion_source: 'makersuite', secret_id: 'sec-google' });
+    assert.deepEqual(clone(g.profile().tvModels), ['gemini-2.5-flash', 'gemini-3.7-flash']);
+    assert.ok(/已拉到「谷歌」的 2 个模型/.test(g.status()), g.status());
+});
+
+test('提取：按所选档案走酒馆给扩展留的接口发，只发一次；模型、温度自己定，不限输出，不套档案的预设', async t => {
+    const f = fixture(t);
+    f.useTavern();
+    assert.equal(await f.extract(), 'a person in a room');
+    assert.equal(f.svcCalls.length, 1);
+    assert.equal(f.calls.length, 0, '不自己拼请求直发');
+    const call = f.svcCalls[0];
+    assert.equal(call.profileId, 'p_keung', '按这个档案发');
+    /* prompt 是插件那一侧的对象，比较前过一遍 JSON */
+    assert.deepEqual(clone(call.prompt).map(m => m.role), ['system', 'user']);
+    assert.ok(call.prompt[1].content.includes('角色走进房间'));
+    assert.equal(call.maxTokens, undefined, '不限输出');
+    assert.equal(call.custom.stream, false);
+    assert.equal(call.custom.extractData, false, '要原始应答，插件自己解析');
+    assert.equal(call.custom.includePreset, false, '不套档案的预设');
+    assert.ok(call.custom.signal instanceof f.w.AbortSignal, '把打断信号交给它');
+    assert.deepEqual(clone(call.overridePayload), { model: 'k-default', temperature: 0.4, stream: false });
+    assert.equal(call.overridePayload.max_tokens, undefined, '明确不限输出');
+    assert.ok(!JSON.stringify(call).includes('PRIVATE_EXTRACT_KEY'), '插件里那把 Key 不出现在请求里');
+
+    /* 下拉里选了别的模型：用选中的 */
+    await f.fetchModels();
+    f.fire('#sdg-ext-model-sel', 'k-vision');
     await f.extract();
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].body.chat_completion_source, 'claude');
-    assert.equal(f.calls[0].body.model, 'claude-opus-4-1');
-    assert.equal(f.calls[0].body.custom_url, undefined);
-    assert.equal(f.calls[0].body.reverse_proxy, undefined);
-    assert.equal(f.calls[0].body.use_sysprompt, true, '不带这个开关，酒馆后端会把系统提示词降成普通消息');
-    assert.equal(f.calls[0].body.reasoning_effort, 'auto', '不带这个，酒馆后端会给 Claude 强行开思考');
-    assert.equal(f.calls[0].body.max_tokens, 32000, 'Claude 官方接口必须给输出上限；32000 是酒馆 Claude 下拉里每个模型都收得下的数');
+    assert.equal(f.svcCalls.at(-1).overridePayload.model, 'k-vision');
+    assert.equal(f.profile().tvModel, 'k-vision');
+
+    /* 手填也行 */
+    f.fire('#sdg-ext-model', 'k-manual');
+    await f.extract();
+    assert.equal(f.svcCalls.at(-1).overridePayload.model, 'k-manual');
 });
 
-test('谷歌系接口（AI Studio / Vertex）：带上「用系统提示词」开关和默认思考档位，但不限输出长度', async t => {
-    /* 酒馆后端对这两个接口的处理：不带 use_sysprompt = 丢系统提示词；不带 reasoning_effort = 思考预算算成 0（Gemini 3 Pro 不允许关思考） */
-    const studio = fixture(t, {}, {
-        tavern: { chat_completion_source: 'makersuite', google_model: 'gemini-2.5-flash' },
-        reply: url => (url.endsWith('/status') ? statusReply(['gemini-2.5-flash', 'gemini-3.7-flash', 'gemini-3-pro']) : okReply('a person in a room')),
-    });
-    studio.useTavern();
-    assert.equal(studio.settings.tvModel, 'gemini-2.5-flash');
-    await studio.fetchModels();
-    assert.equal(studio.calls.length, 1, 'AI Studio 跟酒馆一样让后端查模型列表（Vertex 才不查）');
-    assert.equal(studio.calls[0].url, '/api/backends/chat-completions/status');
-    assert.deepEqual(clone(studio.calls[0].body), { chat_completion_source: 'makersuite' });
-    assert.deepEqual(clone(studio.profile().tvModels), ['gemini-2.5-flash', 'gemini-3.7-flash', 'gemini-3-pro'], 'gemini-3-pro 只在后端的返回里：列表来自酒馆后端');
-    studio.fire('#sdg-ext-model-sel', 'gemini-3-pro');
-    await studio.extract();
-    const b = studio.calls.at(-1).body;
-    assert.equal(b.chat_completion_source, 'makersuite');
-    assert.equal(b.model, 'gemini-3-pro');
-    assert.equal(b.use_sysprompt, true);
-    assert.equal(b.reasoning_effort, 'auto');
-    assert.equal(b.max_tokens, undefined, '谷歌不强制输出上限，不限');
-    assert.equal(b.reverse_proxy, undefined);
+test('Claude / 谷歌系档案：带上酒馆后端要的默认思考档位；Claude 另带输出上限（官方接口必填）', async t => {
+    const f = fixture(t);
+    f.useTavern();
+    /* custom 档案两样都不带 */
+    await f.extract();
+    assert.equal('reasoning_effort' in f.svcCalls.at(-1).overridePayload, false);
+    assert.equal(f.svcCalls.at(-1).overridePayload.max_tokens, undefined);
 
-    /* 后端查不到时退回读连接页的下拉（AI Studio 那个下拉的 id 是 model_google_select，不是 model_makersuite_select） */
-    studio.setReply(() => jsonReply(500, { error: true }));
-    await studio.fetchModels();
-    assert.deepEqual(clone(studio.profile().tvModels), ['gemini-2.5-flash', 'gemini-3.7-flash']);
+    /* 不带思考档位：酒馆后端给 Claude 强行开思考、给 Gemini 3 Pro 报错 */
+    f.fire('#sdg-ext-tavern-profile', 'p_claude');
+    await f.extract();
+    assert.equal(f.svcCalls.at(-1).profileId, 'p_claude');
+    assert.equal(f.svcCalls.at(-1).overridePayload.reasoning_effort, 'auto');
+    assert.equal(f.svcCalls.at(-1).overridePayload.max_tokens, 32000, '32000 是酒馆 Claude 下拉里每个模型都收得下的数');
+    await f.fetchModels();
+    assert.equal(f.calls.length, 0);
 
-    /* 酒馆连着 Vertex（也属于 chat/completions）：连接字段 + 同样的两个开关 */
-    const vertex = fixture(t, {}, { tavern: Object.assign(clone(TAVERN_CUSTOM), { chat_completion_source: 'vertexai', vertexai_model: 'gemini-2.5-flash', reverse_proxy: '', proxy_password: '' }) });
-    vertex.useTavern();
-    await vertex.fetchModels();
-    assert.equal(vertex.calls.length, 0, 'Vertex 同样不查模型');
-    await vertex.extract();
-    const v = vertex.calls.at(-1).body;
-    assert.deepEqual(clone(v), {
-        chat_completion_source: 'vertexai', vertexai_auth_mode: 'express', vertexai_region: 'global',
-        model: 'gemini-2.5-flash', temperature: 0.4, stream: false, use_sysprompt: true, reasoning_effort: 'auto', messages: v.messages,
-    });
+    f.fire('#sdg-ext-tavern-profile', 'p_google');
+    await f.extract();
+    assert.equal(f.svcCalls.at(-1).profileId, 'p_google');
+    assert.equal(f.svcCalls.at(-1).overridePayload.reasoning_effort, 'auto');
+    assert.equal(f.svcCalls.at(-1).overridePayload.max_tokens, undefined, '谷歌不强制输出上限，不限');
 });
 
-test('测试连接：发一条 Hi 给酒馆后端，成功 / 失败都带出结果', async t => {
+test('站点报错：酒馆的接口把后端的报错包了一层，拆出来给用户，并说清站点的原话拿不到', async t => {
+    const f = fixture(t, {}, { service: () => { throw serviceError('Bad Request'); } });
+    f.useTavern();
+    await assert.rejects(f.extract(), /^Error: 酒馆 API 报错：Bad Request（经酒馆后端转发，站点的原话拿不到）$/);
+    assert.equal(f.svcCalls.length, 1, '只发一次，不重试');
+
+    /* 没包原因的（比如酒馆的连接档案功能被关了） */
+    const off = fixture(t, {}, { service: () => { throw new Error('Connection Manager is not available'); } });
+    off.useTavern();
+    await assert.rejects(off.extract(), /^Error: 酒馆 API 请求没发出去：Connection Manager is not available$/);
+});
+
+test('没档案可用（酒馆里没建 / 选的那个被删了）：发请求前就拦住，说清去哪弄', async t => {
+    const none = fixture(t, {}, { noProfiles: true });
+    none.useTavern();
+    assert.deepEqual(none.profileOptions(), [['', '（酒馆里还没有连接档案）']]);
+    assert.match(none.$('#sdg-ext-tavern-info').textContent, /酒馆里还没有连接档案/);
+    await assert.rejects(none.extract(), /请先在酒馆 API 连接页的「连接档案」里新建一个连接档案/);
+    await none.fetchModels();
+    assert.ok(/新建一个连接档案/.test(none.status()), none.status());
+    await none.debug.testExtConnection();
+    assert.ok(/新建一个连接档案/.test(none.status()), none.status());
+    assert.equal(none.calls.length + none.svcCalls.length, 0);
+
+    const gone = fixture(t);
+    gone.useTavern();
+    gone.removeTavernProfile('p_keung');
+    gone.emit('CONNECTION_PROFILE_DELETED');
+    assert.equal(gone.$('#sdg-ext-tavern-profile').value, '', '下拉里不再选中那个');
+    assert.equal(gone.$('#sdg-ext-tavern-info').textContent, '原来选的酒馆档案已经被删了，重新选一个。');
+    await assert.rejects(gone.extract(), /请先选择酒馆连接：原来选的档案已经在酒馆里删掉了/);
+    await gone.fetchModels();
+    assert.ok(/原来选的档案已经在酒馆里删掉了/.test(gone.status()), gone.status());
+    assert.equal(gone.calls.length + gone.svcCalls.length, 0);
+
+    /* 没选模型、档案里也没记模型 */
+    const f = fixture(t, {}, { profiles: [{ id: 'p_x', mode: 'cc', name: '没记模型', api: 'custom', 'api-url': 'https://x.test/v1', 'secret-id': 's' }], selected: 'p_x' });
+    f.useTavern();
+    await assert.rejects(f.extract(), /请先选择酒馆 API 的模型/);
+    assert.equal(f.svcCalls.length, 0);
+});
+
+test('酒馆版本没有「连接档案」功能：提示用不了，别的接口不受影响', async t => {
+    const f = fixture(t, {}, { noProfiles: true, noService: true });
+    assert.equal(await f.extract(), 'a person in a room', 'OpenAI 兼容照常直连');
+    f.useTavern();
+    await assert.rejects(f.extract(), /这个酒馆版本用不了酒馆 API：没有「连接档案」功能/);
+    f.fire('#sdg-ext-api', 'openai');
+    assert.equal(await f.extract(), 'a person in a room');
+
+    /* 老版本没暴露接口表：按档案自己的 mode 认，列表一样 */
+    const old = fixture(t, {}, { noMap: true });
+    old.fire('#sdg-ext-api', 'tavern');
+    assert.deepEqual(old.profileOptions(), [['p_keung', 'keung'], ['p_gg', 'gg'], ['p_google', '谷歌'], ['p_claude', 'claude']]);
+    await old.extract();
+    assert.equal(old.svcCalls.length, 1);
+});
+
+test('酒馆里新建 / 删了连接档案：面板上的下拉跟着更新', t => {
+    const f = fixture(t);
+    f.context.extensionSettings.connectionManager.profiles.push({ id: 'p_new', mode: 'cc', name: '新站', api: 'custom', 'api-url': 'https://new.test/v1', model: 'n1', 'secret-id': 's' });
+    f.emit('CONNECTION_PROFILE_CREATED');
+    assert.equal(f.$('#sdg-ext-tavern-profile').options.length, 0, '没用酒馆 API 的时候不动面板');
+
+    f.useTavern();
+    assert.equal(f.$('#sdg-ext-tavern-profile').options.length, 5);
+    f.removeTavernProfile('p_gg');
+    f.emit('CONNECTION_PROFILE_DELETED');
+    assert.equal(f.$('#sdg-ext-tavern-profile').options.length, 4);
+    assert.equal(f.$('#sdg-ext-tavern-profile').value, 'p_keung', '选中的那个还在，不被换掉');
+});
+
+test('接口来回切、多个站点：三种接口各有各的模型，每个站点各用各的档案；重载后保留', async t => {
+    const f = fixture(t, {}, { promptAnswer: '酒馆站B' });
+    f.useTavern();
+    f.fire('#sdg-ext-tavern-profile', 'p_gg');
+    f.fire('#sdg-ext-api', 'openai');
+    assert.equal(f.$('#sdg-ext-model').value, 'relay-model');
+    await f.extract();
+    assert.equal(f.calls.at(-1).url, 'https://extract.test/v1/chat/completions');
+    f.fire('#sdg-ext-api', 'tavern');
+    assert.equal(f.$('#sdg-ext-tavern-profile').value, 'p_gg', '第二次切回来还是自己选的那个档案');
+    assert.equal(f.$('#sdg-ext-model').value, 'gpt-4o');
+    await f.extract();
+    assert.equal(f.svcCalls.at(-1).profileId, 'p_gg');
+    assert.equal(f.svcCalls.at(-1).overridePayload.model, 'gpt-4o');
+
+    /* 第二个站点：新站点是空白的，自己选接口，选了酒馆 API 默认用酒馆里当前选中的档案 */
+    const siteA = f.profile().id;
+    f.$('#sdg-ext-site-add').click();
+    assert.equal(f.$('#sdg-ext-api').value, 'openai', '新建站点默认 OpenAI 兼容');
+    f.fire('#sdg-ext-api', 'tavern');
+    assert.equal(f.profile().tvProfile, 'p_keung');
+    assert.equal(f.profile().tvModel, 'k-default');
+    f.fire('#sdg-ext-site', siteA);
+    assert.equal(f.profile().tvProfile, 'p_gg', '第一个站点不受影响');
+    assert.equal(f.profile().tvModel, 'gpt-4o');
+    assert.equal(f.$('#sdg-ext-api').value, 'tavern');
+    assert.equal(f.$('#sdg-ext-tavern-profile').value, 'p_gg');
+
+    const reloaded = fixture(t, clone(f.settings));
+    assert.equal(reloaded.$('#sdg-ext-api').value, 'tavern');
+    assert.equal(reloaded.$('#sdg-ext-tavern-profile').value, 'p_gg');
+    assert.equal(reloaded.$('#sdg-ext-model').value, 'gpt-4o');
+    await reloaded.extract();
+    assert.equal(reloaded.svcCalls.at(-1).profileId, 'p_gg');
+    assert.equal(reloaded.svcCalls.at(-1).overridePayload.model, 'gpt-4o');
+});
+
+test('测试连接：按所选档案发一条 Hi，成功 / 失败都带出结果', async t => {
     const f = fixture(t);
     f.useTavern();
     await f.debug.testExtConnection();
-    assert.equal(f.calls.length, 1);
-    assert.equal(f.calls[0].url, '/api/backends/chat-completions/generate');
-    assert.equal(f.calls[0].body.chat_completion_source, 'custom');
-    assert.equal(f.calls[0].body.model, 'relay-a');
-    assert.deepEqual(f.calls[0].body.messages, [{ role: 'user', content: 'Hi' }]);
-    assert.equal(f.calls[0].body.max_tokens, undefined);
+    assert.equal(f.svcCalls.length, 1);
+    assert.equal(f.svcCalls[0].profileId, 'p_keung');
+    assert.deepEqual(clone(f.svcCalls[0].prompt), [{ role: 'user', content: 'Hi' }]);
+    assert.equal(f.svcCalls[0].overridePayload.model, 'k-default');
     assert.ok(/连接成功/.test(f.status()), f.status());
 
-    f.setReply(() => jsonReply(500, { error: { message: 'Bad Request' } }));
-    await f.debug.testExtConnection();
-    assert.ok(/连接失败：酒馆 API 报错 500：Bad Request/.test(f.status()), f.status());
-
-    f.setReply(() => jsonReply(200, { error: { message: 'Provider returned no candidate' } }));
-    await f.debug.testExtConnection();
-    assert.ok(/连接失败：酒馆 API 报错：Provider returned no candidate/.test(f.status()), f.status());
-
-    const unset = fixture(t, {}, { tavern: { chat_completion_source: 'custom' } });
-    unset.useTavern();
-    unset.calls.length = 0;
-    await unset.debug.testExtConnection();
-    assert.equal(unset.calls.length, 0);
-    assert.ok(/请先选择酒馆 API 的模型/.test(unset.status()), unset.status());
+    const bad = fixture(t, {}, { service: () => { throw serviceError('Unauthorized'); } });
+    bad.useTavern();
+    await bad.debug.testExtConnection();
+    assert.ok(/连接失败：酒馆 API 报错：Unauthorized/.test(bad.status()), bad.status());
 });
 
-test('酒馆里换了连接：重新打开「提取站点」时，面板上「酒馆当前接口」那一行跟着刷新，不用重启酒馆', t => {
-    const f = fixture(t);
-    f.useTavern();
-    assert.match(f.$('#sdg-ext-tavern-info').textContent, /^酒馆当前接口：自定义（OpenAI 兼容） · https:\/\/chat\.relay\.test\/v1 · 酒馆里的模型：relay-a$/);
+test('超时和打断：打断信号交给酒馆的接口；到点没回就报超时', async t => {
+    /* 挂着不回，直到信号被打断 */
+    const hang = () => call => new Promise((_resolve, reject) => {
+        call.custom.signal.addEventListener('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); });
+    });
 
-    /* 面板没刷新之前还是旧的那行；请求本身是按酒馆当下的连接发的 */
-    const ctx = f.w.SillyTavern.getContext();
-    ctx.chatCompletionSettings.chat_completion_source = 'deepseek'; ctx.chatCompletionSettings.reverse_proxy = ''; ctx.chatCompletionSettings.deepseek_model = 'deepseek-chat';
-    assert.match(f.$('#sdg-ext-tavern-info').textContent, /自定义（OpenAI 兼容）/);
-    assert.deepEqual(clone(f.debug.tavernConnBody()), { chat_completion_source: 'deepseek' });
+    const slow = fixture(t, { requestTimeout: 5 }, { service: hang() });
+    slow.useTavern();
+    const pending = slow.extract();
+    await new Promise(resolve => setImmediate(resolve));
+    /* 跑掉插件排在 5000 毫秒后的那些任务（虚拟时钟，不真等）= 超时定时器到点 */
+    for (const task of slow.timers.filter(x => x.ms === 5000)) task.fn();
+    await assert.rejects(pending, /^Error: 酒馆 API 请求超时（5 秒内没有返回）$/);
 
-    const fold = f.w.document.querySelector('#sdg-panel details.sdg-fold[data-fold="site"]');
-    fold.open = true; fold.dispatchEvent(new f.w.Event('toggle'));
-    assert.match(f.$('#sdg-ext-tavern-info').textContent, /^酒馆当前接口：DeepSeek · 官方地址 · 酒馆里的模型：deepseek-chat$/);
-    assert.equal(f.$('#sdg-ext-tavern-warn').style.display, 'none');
-
-    /* 酒馆这会儿改成连文本补全类接口了：那条用不了的提醒也要出来 */
-    ctx.mainApi = 'kobold';
-    fold.open = false; fold.dispatchEvent(new f.w.Event('toggle'));
-    fold.open = true; fold.dispatchEvent(new f.w.Event('toggle'));
-    assert.equal(f.$('#sdg-ext-tavern-warn').style.display, '');
+    /* 用户点停止：照旧按打断处理 */
+    const stopped = fixture(t, { requestTimeout: 0 }, { service: hang() });
+    stopped.useTavern();
+    const pending2 = stopped.extract();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(stopped.svcCalls.length, 1);
+    stopped.debug.onStop();
+    await assert.rejects(pending2, e => e.name === 'AbortError' && e.sdgUserAbort === true);
 });

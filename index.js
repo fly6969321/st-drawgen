@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.39（提取站点可选用「酒馆 API」，沿用酒馆当前连接）
+ *  生图工坊 · DrawGen v1.8.40（「酒馆 API」改成列出酒馆全部连接档案，选哪个用哪个）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -149,12 +149,14 @@
  *    当前选中的接口和里面存好的密钥，插件里不用再填；「拉取模型」拉的是酒馆当前接口的模型列表，
  *    下拉里选一个即可。提取请求交给酒馆后端转发（站点出错时只能拿到酒馆后端转的一句状态文字，
  *    常见的几句配了排查提示）。只支持 chat/completions 类接口。
+ *  · v1.8.40 「酒馆 API」改成列出酒馆 API 连接页「连接档案」里的全部档案：接口选「酒馆 API」后多一个
+ *    「酒馆连接」下拉，选哪个档案就拉哪个的模型、按哪个发提取请求；v1.8.39 里只认酒馆当前连接的那套实现删掉。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.39";
+    const VERSION = "1.8.40";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -194,9 +196,10 @@
         // —— 提取（副AI）——
         extEndpoint: "", extKey: "", extModel: "",
         extApi: "openai",           // 提取站点接口：openai = OpenAI 兼容 | vertex = Vertex 直连（走酒馆自己的 Vertex 通道，密钥用酒馆里存的）
-                                    //                | tavern = 酒馆 API（沿用酒馆「API 连接」页当前的接口和里面存的密钥）
+                                    //                | tavern = 酒馆 API（用酒馆「连接档案」里的某一套接口）
         extVxAuth: "express", extVxRegion: "us-central1", extVxProject: "", extVxModel: "",
-        tvModel: "",               // 酒馆 API：这个站点用酒馆当前接口的哪个模型
+        tvModel: "",               // 酒馆 API：这个站点用所选档案的哪个模型
+        tvProfile: "",             // 酒馆 API：用酒馆的哪个连接档案（档案 id）
         extProfilesJson: "", extProfileId: "",
         genProfilesJson: "", genProfileId: "",
         extSystemPromptsJson: "",
@@ -1566,7 +1569,7 @@
        当前站点的值同时写进老的扁平字段（extEndpoint 等），下游代码不用改
        ============================================================ */
     const PROF_FIELDS = {
-        ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel", tvModel: "tvModel" },
+        ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel", tvModel: "tvModel", tvProfile: "tvProfile" },
         gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy" }
     };
     /* 提取站点三种接口各有各的模型：OpenAI 兼容存 model / models，Vertex 直连存 vxModel / vxModels，
@@ -1700,177 +1703,159 @@
     }
 
     /* ============================================================
-       酒馆 API（1.8.39）：沿用酒馆「API 连接」页当前选中的接口，密钥用酒馆里已经存好的那把
-       插件拿不到密钥，所以提取请求一律交给酒馆后端转发（和主聊天走的是同一条路）。
-       模型列表借酒馆后端查模型的接口来拉，和酒馆自己点「连接」时一样。
-       只适用于 chat/completions 类的接口；酒馆当前连的是文本补全类（Kobold 等）时用不了。
+       酒馆 API（1.8.40）：提取用酒馆里已经配好的接口，地址和 Key 都不用在插件里填
+       酒馆 API 连接页的「连接档案」存着每一套接口，这里全部列出来选一个：
+       「拉取模型」拉的是这个档案的模型列表，提取请求也按这个档案发。
+       两件事都交给酒馆后端 —— 它按档案记的密钥编号自己取 Key，插件碰不到密钥。
+       只收 chat/completions 类的档案；文本补全类（Kobold 那种）发不了这种请求。
        ============================================================ */
-    const TAVERN_SOURCE_NAMES = {
-        openai: "OpenAI", claude: "Claude", openrouter: "OpenRouter", ai21: "AI21", makersuite: "Google AI Studio", vertexai: "Google Vertex AI",
-        mistralai: "Mistral AI", custom: "自定义（OpenAI 兼容）", cohere: "Cohere", perplexity: "Perplexity", groq: "Groq", chutes: "Chutes",
-        electronhub: "Electron Hub", nanogpt: "NanoGPT", deepseek: "DeepSeek", aimlapi: "AI/ML API", xai: "xAI", pollinations: "Pollinations",
-        moonshot: "Moonshot", fireworks: "Fireworks", cometapi: "CometAPI", azure_openai: "Azure OpenAI", zai: "Z.AI", siliconflow: "SiliconFlow",
-        minimax: "MiniMax", workers_ai: "Cloudflare Workers AI"
-    };
-    /* 各接口「当前模型」存在酒馆设置的哪个字段（照酒馆 getChatCompletionModel） */
-    const TAVERN_MODEL_KEYS = {
-        openai: "openai_model", claude: "claude_model", makersuite: "google_model", vertexai: "vertexai_model", openrouter: "openrouter_model",
-        ai21: "ai21_model", mistralai: "mistralai_model", cohere: "cohere_model", perplexity: "perplexity_model", groq: "groq_model",
-        siliconflow: "siliconflow_model", minimax: "minimax_model", electronhub: "electronhub_model", chutes: "chutes_model", nanogpt: "nanogpt_model",
-        deepseek: "deepseek_model", aimlapi: "aimlapi_model", xai: "xai_model", pollinations: "pollinations_model", cometapi: "cometapi_model",
-        moonshot: "moonshot_model", fireworks: "fireworks_model", azure_openai: "azure_openai_model", zai: "zai_model", workers_ai: "workers_ai_model"
-    };
-    /* 这几个接口酒馆自己不去查模型列表，连接页的下拉是写死的那份 */
+    /* 这几个接口酒馆自己不去查模型列表，只有连接页上写死的那份下拉 */
     const TAVERN_NO_STATUS = ["claude", "ai21", "vertexai", "perplexity", "zai", "minimax"];
-    /* 认接口、找密钥要用的连接信息，按接口分组（照酒馆 openai.js 发请求时的分组）。
-       别的接口留下的设置不带：酒馆后端一看到 reverse_proxy 就改用反代密码，带错了会找错密钥。
-       采样参数等一概不带。 */
-    const TAVERN_CONN_BY_SOURCE = {
-        azure_openai: ["azure_base_url", "azure_deployment_name", "azure_api_version"],
-        nanogpt: ["nanogpt_provider", "nanogpt_payg_override"],
-        vertexai: ["vertexai_auth_mode", "vertexai_region", "vertexai_express_project_id"],
-        custom: ["custom_url", "custom_include_body", "custom_exclude_body", "custom_include_headers"],
-        zai: ["zai_endpoint"], pollinations: ["pollinations_endpoint"], siliconflow: ["siliconflow_endpoint"],
-        minimax: ["minimax_endpoint"], workers_ai: ["workers_ai_account_id"],
+    /* 这三个接口酒馆后端另有专门的处理：思考档位不带到，Claude 会被强行开思考、Gemini 3 Pro 会报错。
+       auto = 跟酒馆默认一样，不额外开 */
+    const TAVERN_AUTO_EFFORT = ["claude", "makersuite", "vertexai"];
+    /* 档案里的「地址」按接口落到哪个字段（照酒馆给扩展留的 ConnectionManagerRequestService.sendRequest 的带法） */
+    const TAVERN_URL_KEY = {
+        custom: "custom_url", vertexai: "vertexai_region", zai: "zai_endpoint",
+        siliconflow: "siliconflow_endpoint", minimax: "minimax_endpoint", pollinations: "pollinations_endpoint",
     };
-    /* 支持走反代的接口：只有它们才带 reverse_proxy / proxy_password */
-    const TAVERN_PROXY_SOURCES = ["claude", "openai", "mistralai", "makersuite", "vertexai", "deepseek", "xai", "zai", "moonshot"];
 
     function isTavernExt() { return cfg().extApi === "tavern"; }
     function own(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined; }
-    /* 酒馆当前的连接：textApi = 酒馆现在连的是文本补全类接口（不是 chat/completions） */
-    function tavernConn() {
-        let s = null, mainApi = "";
-        try { s = ctx().chatCompletionSettings || null; mainApi = String(ctx().mainApi || ""); } catch (e) {}
-        s = (s && typeof s === "object") ? s : {};
-        return { s: s, source: String(s.chat_completion_source || ""), mainApi: mainApi, textApi: !!mainApi && mainApi !== "openai" };
-    }
-    function tavernCurrentModel() {
-        const t = tavernConn();
-        return String(t.s[own(TAVERN_MODEL_KEYS, t.source) || "custom_model"] || "").trim();
-    }
-    function tavernConnBody() {
-        const t = tavernConn(), c = ctx(), s = t.s, out = { chat_completion_source: t.source };
-        const sub = function (v) { try { return (c && typeof c.substituteParams === "function") ? String(c.substituteParams(v)) : v; } catch (e) { return v; } };
-        const keys = (own(TAVERN_CONN_BY_SOURCE, t.source) || []).slice();
-        /* 反代地址和反代密码成对带（酒馆自己也是地址非空才带）：地址清空了，密码就不再往外带 */
-        if (TAVERN_PROXY_SOURCES.indexOf(t.source) >= 0 && String(s.reverse_proxy || "").trim()) keys.push("reverse_proxy", "proxy_password");
-        keys.forEach(function (k) {
-            const v = s[k];
-            if (v === undefined || v === null || v === "") return;
-            /* 自定义接口的附加请求体 / 请求头里可以写酒馆宏，照酒馆自己的做法先替换掉 */
-            out[k] = (k.indexOf("custom_") === 0) ? sub(String(v)) : v;
-        });
+    /* 酒馆里全部 chat/completions 类的连接档案，每项 { id, name, source, url, model, secret } */
+    function tavernProfiles() {
+        const c = ctx(), out = [];
+        let list = null;
+        try { list = c.extensionSettings.connectionManager.profiles; } catch (e) {}
+        if (!Array.isArray(list)) return out;
+        const map = c.CONNECT_API_MAP || {};
+        for (const p of list) {
+            if (!p || !p.id || !p.api) continue;
+            /* 酒馆的接口表：档案的 api → 属于哪一类、哪个接口。老版本没有这张表时按档案自己的 mode 认 */
+            const m = own(map, p.api);
+            const source = m ? (m.selected === "openai" ? m.source : "") : (p.mode === "cc" ? p.api : "");
+            if (!source) continue;
+            out.push({ id: String(p.id), name: String(p.name || "未命名"), source: String(source), url: String(p["api-url"] || ""),
+                model: String(p.model || ""), secret: String(p["secret-id"] || "") });
+        }
         return out;
     }
-    /* 这三个接口酒馆后端各有专门的一套处理，要多带两样东西（和上面 Vertex 直连带的一样） */
-    const TAVERN_SYS_SOURCES = ["claude", "makersuite", "vertexai"];
-    function tavernRequestBody(messages, temperature) {
-        const body = tavernConnBody();
-        body.model = String(cfg().tvModel || "").trim();
-        body.messages = messages;
-        body.temperature = temperature;
-        body.stream = false;
-        if (TAVERN_SYS_SOURCES.indexOf(body.chat_completion_source) >= 0) {
-            /* 酒馆后端要看这两个开关：use_sysprompt 不带 = 提取用的系统提示词被降成普通消息；
-               reasoning_effort 不带 = Claude 被强行开思考。auto = 跟酒馆默认一样，不额外开 */
-            body.use_sysprompt = true;
-            body.reasoning_effort = "auto";
+    /* 这个站点选的那个档案；没选、或者选了但已经在酒馆里删了 = null */
+    function tavernTarget() {
+        const id = String(cfg().tvProfile || "");
+        return tavernProfiles().find(function (p) { return p.id === id; }) || null;
+    }
+    /* 发请求前的检查：没问题返回 ""，有问题返回原因（都是改一下设置才能好的事） */
+    function tavernProblem() {
+        if (!(ctx().ConnectionManagerRequestService && typeof ctx().ConnectionManagerRequestService.sendRequest === "function")) return "这个酒馆版本用不了酒馆 API：没有「连接档案」功能";
+        const all = tavernProfiles(), id = String(cfg().tvProfile || ""), t = tavernTarget();
+        if (!t) {
+            if (!all.length) return "请先在酒馆 API 连接页的「连接档案」里新建一个连接档案";
+            return id ? "请先选择酒馆连接：原来选的档案已经在酒馆里删掉了" : "请先选择酒馆连接";
         }
-        /* Claude 官方接口必须给输出上限。32000 是酒馆 Claude 下拉里每个模型都收得下的数（最小的 Opus 4 是 32768） */
-        if (body.chat_completion_source === "claude") body.max_tokens = 32000;
-        return body;
+        if (!String(cfg().tvModel || "").trim() && !t.model) return "请先选择酒馆 API 的模型（点「拉取模型」，或点 ✎ 手填）";
+        return "";
     }
-    function tavernInfoText() {
-        const t = tavernConn();
-        if (!t.source) return "没读到酒馆的 API 连接设置：先在酒馆「API 连接」页选好接口并连接一次。";
-        const rp = String(t.s.reverse_proxy || "").trim();
-        /* 地址只看这个接口真正会用的那个（和 tavernConnBody 一个口径），别的接口留下的不显示 */
-        const ownUrl = t.source === "custom" ? t.s.custom_url : t.source === "azure_openai" ? t.s.azure_base_url : "";
-        const hasProxy = TAVERN_PROXY_SOURCES.indexOf(t.source) >= 0 && !!rp;
-        const where = String(ownUrl || "").trim() || (hasProxy ? "反代 " + rp : "官方地址");
-        const m = tavernCurrentModel();
-        return "酒馆当前接口：" + (own(TAVERN_SOURCE_NAMES, t.source) || t.source) + " · " + where + (m ? " · 酒馆里的模型：" + m : "");
+    /* 档案的连接信息。密钥不在这里：酒馆后端按 secret_id 自己取 */
+    function tavernProfileBody(p) {
+        const out = { chat_completion_source: p.source };
+        if (p.secret) out.secret_id = p.secret;
+        const urlKey = own(TAVERN_URL_KEY, p.source);
+        if (p.url && urlKey) out[urlKey] = p.url;
+        return out;
     }
-    /* 面板上「酒馆当前接口」那一行 + 那条用不了的提醒（酒馆里换了连接，这两行要跟着变） */
-    function refreshTavernInfo() {
-        const ti = q("#sdg-ext-tavern-info"); if (ti) ti.textContent = tavernInfoText();
-        const tw = q("#sdg-ext-tavern-warn");
-        if (tw) { setCss(tw, "color", C_WARN); setCss(tw, "display", tavernConn().textApi ? "" : "none"); }
-    }
-    /* 报错一律：状态码在前 + 酒馆后端给得出的原话。
-       站点出错时酒馆后端多半只回一句状态文字（200 + error.message，如 Bad Request），站点的原话拿不到；
-       给最常见的几句配一句往哪查 —— 只在这句刚好就是那句状态文字时才配，别的原话不乱猜。 */
-    const TAVERN_ERROR_HINTS = {
-        "unauthorized": "Key 不对，或者这个接口的 Key 没在酒馆「API 连接」页存好",
-        "forbidden": "Key 没权限（被地区 / 风控拦了，或者这个模型不让用）",
-        "not found": "模型名或接口地址不对：重新「拉取模型」选一个，或先在酒馆里点一次「连接」",
-        "bad request": "站点拒了这次请求（常见：模型名不对、这个模型不收图片、某个参数不认）",
-        "too many requests": "被限流了，或者额度用完了，稍后再试",
-        "payment required": "额度用完了",
-        "insufficient quota": "额度用完了",
-        "internal server error": "站点自己出错了，稍后再试"
-    };
-    function tavernErrorText(status, raw) {
-        const d = safeJson(raw, null);
-        let msg = "";
-        (function pick(x, depth) {
-            if (msg || x == null || depth > 3) return;
-            if (typeof x === "string") { if (x.trim()) msg = x.trim(); return; }
-            if (typeof x !== "object") return;
-            if (Array.isArray(x)) { for (const it of x) pick(it, depth + 1); return; }
-            if (typeof x.message === "string") { pick(x.message, depth + 1); return; }
-            if (typeof x.error === "object" || typeof x.error === "string") { pick(x.error, depth + 1); return; }
-            if (typeof x.msg === "string") pick(x.msg, depth + 1);
-        })(d, 0);
-        const ok = status >= 200 && status < 300, text = String(raw == null ? "" : raw).trim();
-        const e = (d && typeof d === "object" && d.error && typeof d.error === "object") ? d.error : null;
-        const quota = !!(e && e.quota_error);
-        /* 谷歌系接口的错误带状态代号（如 RESOURCE_EXHAUSTED），一起带上 */
-        const tag = (e && typeof e.status === "string" && e.status && msg.indexOf(e.status) < 0) ? "（" + e.status + "）" : "";
-        const head = ok ? "酒馆 API 报错：" : "酒馆 API 报错 " + status + "：";
-        if (msg) {
-            const hint = quota ? "额度用完了" : (own(TAVERN_ERROR_HINTS, msg.toLowerCase()) || "");
-            return head + msg.slice(0, 300) + tag + (hint ? "——" + hint : "") + "（经酒馆后端转发，站点的原话拿不到）";
-        }
-        return head + "酒馆后端没给原因" + (status === 400 ? "（常见原因：这个接口的 Key 没在酒馆「API 连接」页存好）" : "")
-            + (!ok && text ? "；原始返回：" + text.slice(0, 160) : "");
-    }
-    /* 酒馆当前接口的模型列表：先让酒馆后端去查（和酒馆点「连接」时同一个接口），
-       查不到再读酒馆连接页那个模型下拉（上次连接成功时填好的那份） */
-    async function tavernModels() {
-        const t = tavernConn(), out = [];
+    /* 这个档案的模型列表：让酒馆后端去查（和酒馆点「连接」时同一个接口），查不到就读连接页上写死的那份下拉 */
+    async function tavernModels(p) {
+        const out = [];
         const push = function (m) {
             const id = String((m != null && typeof m === "object") ? (m.id != null ? m.id : (m.name != null ? m.name : m.value)) : m).trim();
             if (id && out.indexOf(id) < 0) out.push(id);
         };
-        if (t.source && TAVERN_NO_STATUS.indexOf(t.source) < 0) {
+        if (TAVERN_NO_STATUS.indexOf(p.source) < 0) {
             try {
-                const c = ctx();
-                if (c && typeof c.getRequestHeaders === "function") {
-                    const res = await fetchWithTimeout("/api/backends/chat-completions/status", {
-                        method: "POST", headers: c.getRequestHeaders(), cache: "no-store", body: JSON.stringify(tavernConnBody())
-                    }, 60000);
-                    if (res.ok) { const d = await res.json(); if (d && Array.isArray(d.data) && !d.error) d.data.forEach(push); }
-                }
+                const res = await fetchWithTimeout("/api/backends/chat-completions/status", {
+                    method: "POST", headers: ctx().getRequestHeaders(), cache: "no-store", body: JSON.stringify(tavernProfileBody(p))
+                }, 60000);
+                if (res.ok) { const d = await res.json(); if (d && Array.isArray(d.data) && !d.error) d.data.forEach(push); }
             } catch (e) { log("酒馆 API 拉取模型失败:", e && e.message); }
         }
-        if (!out.length && t.source) {
-            qa((t.source === "makersuite" ? "#model_google_select" : "#model_" + t.source + "_select") + " option").forEach(function (o) { push(o.value); });
+        if (!out.length) {
+            qa((p.source === "makersuite" ? "#model_google_select" : "#model_" + p.source + "_select") + " option").forEach(function (o) { push(o.value); });
         }
+        /* 档案里记着的模型一定在列表里 */
+        if (p.model && out.indexOf(p.model) < 0) out.unshift(p.model);
         return out;
     }
-    /* 站点第一次切到酒馆 API：把酒馆当前的模型名抄过来当默认（只抄一次，之后她选什么就是什么） */
+    /* 酒馆给扩展留的接口把酒馆后端的报错包了一层（'API request failed' + cause）。站点出错时酒馆后端
+       多半只回一句状态文字（Bad Request 这种），站点的原话拿不到 —— 这一点要跟用户说清楚 */
+    function tavernErrorText(msg) {
+        const m = String(msg == null ? "" : msg).trim();
+        return "酒馆 API 报错：" + (m ? m.slice(0, 300) : "酒馆后端没给原因") + "（经酒馆后端转发，站点的原话拿不到）";
+    }
+    /* 发提取请求：按选中的档案交给酒馆给扩展留的接口发（ConnectionManagerRequestService.sendRequest）。
+       要原始应答（extractData 关），回成和 fetch 一样的形状，后面的解析不用分叉 */
+    async function tavernSend(messages, temperature, signal) {
+        const c = cfg(), p = tavernTarget();
+        const override = { model: String(c.tvModel || "").trim() || p.model, temperature: temperature, stream: false, max_tokens: undefined };
+        if (TAVERN_AUTO_EFFORT.indexOf(p.source) >= 0) override.reasoning_effort = "auto";
+        /* Claude 官方接口必须给输出上限；32000 是酒馆 Claude 下拉里每个模型都收得下的数 */
+        if (p.source === "claude") override.max_tokens = 32000;
+        /* 酒馆的接口只认一个 signal：把插件的打断和超时并成一路 */
+        const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+        const limit = Number(c.requestTimeout || 0), ms = Math.max(limit * 1000, 5000);
+        let timedOut = false, timer = null;
+        if (ctrl) {
+            if (signal && signal.aborted) ctrl.abort();
+            else if (signal) signal.addEventListener("abort", function () { try { ctrl.abort(); } catch (e) {} }, { once: true });
+            if (limit > 0) timer = setTimeout(function () { timedOut = true; try { ctrl.abort(); } catch (e) {} }, ms);
+        }
+        let data;
+        try {
+            data = await ctx().ConnectionManagerRequestService.sendRequest(p.id, messages, undefined,
+                { stream: false, signal: ctrl ? ctrl.signal : signal, extractData: false, includePreset: false }, override);
+        } catch (e) {
+            if (timedOut) throw new Error("酒馆 API 请求超时（" + Math.round(ms / 1000) + " 秒内没有返回）");
+            const inner = (e && e.cause) || null;
+            if (inner && inner.name === "AbortError") throw inner;      /* 用户打断：交给上面按打断处理 */
+            throw new Error(inner ? tavernErrorText(inner.message) : "酒馆 API 请求没发出去：" + ((e && e.message) || e));
+        } finally {
+            if (timer) clearTimeout(timer);
+        }
+        const raw = JSON.stringify(data);
+        return { ok: true, status: 200, text: async function () { return raw; } };
+    }
+    /* 站点第一次切到酒馆 API：默认用酒馆里当前选中的那个档案（没有就第一个），模型用档案里记的。只定这一次 */
     function seedTavernProfile() {
         const list = getProfiles("ext"), cur = activeProfile("ext");
         if (cur.tvSeeded) return;
+        const all = tavernProfiles();
+        let selId = "";
+        try { selId = String(ctx().extensionSettings.connectionManager.selectedProfile || ""); } catch (e) {}
+        if (!all.some(function (p) { return p.id === selId; })) selId = all.length ? all[0].id : "";
+        const t = all.find(function (p) { return p.id === selId; }) || null;
         for (const p of list) {
             if (p.id !== cur.id) continue;
             p.tvSeeded = true;
-            p.tvModel = String(p.tvModel || "").trim() || tavernCurrentModel();
+            p.tvProfile = selId;
+            p.tvModel = String(p.tvModel || "").trim() || (t ? t.model : "");
             applyProfile("ext", p);
         }
         saveProfiles("ext", list);
+    }
+    /* 面板上「酒馆连接」下拉和它下面那行说明。酒馆里新建 / 删了档案、或者这里换了档案，都调它 */
+    function refreshTavernInfo() {
+        const all = tavernProfiles(), id = String(cfg().tvProfile || ""), t = tavernTarget();
+        const sel = q("#sdg-ext-tavern-profile");
+        if (sel) {
+            sel.innerHTML = all.length
+                ? all.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>'; }).join("")
+                : '<option value="">（酒馆里还没有连接档案）</option>';
+            sel.value = id;
+        }
+        const ti = q("#sdg-ext-tavern-info");
+        if (ti) ti.textContent = !all.length ? "酒馆里还没有连接档案：去酒馆 API 连接页的「连接档案」那里新建一个。"
+            : !t ? "原来选的酒馆档案已经被删了，重新选一个。"
+            : "酒馆档案：" + t.name + " · " + (t.url || "官方地址") + (t.model ? " · 档案里的模型：" + t.model : "");
     }
     function switchProfile(kind, id) {
         const list = getProfiles(kind);
@@ -3616,10 +3601,8 @@
             headers = ctx().getRequestHeaders();
             reqBody = vertexRequestBody(body.messages, body.temperature);
         } else if (isTavernExt()) {
-            /* 酒馆 API：交给酒馆后端，按它当前连接的接口和里面存好的密钥转发 */
-            url = "/api/backends/chat-completions/generate";
-            headers = ctx().getRequestHeaders();
-            reqBody = tavernRequestBody(body.messages, body.temperature);
+            /* 酒馆 API：按选中的连接档案，交给酒馆给扩展留的接口发（它再转给酒馆后端） */
+            return tavernSend(body.messages, body.temperature, signal);
         } else if (c.extProxy && ctx() && typeof ctx().getRequestHeaders === "function") {
             url = "/api/backends/chat-completions/generate";
             headers = ctx().getRequestHeaders();
@@ -3648,12 +3631,9 @@
             if (!String(c.extVxModel || "").trim()) throw new Error("请先选择 Vertex 模型");
             if (!(ctx() && typeof ctx().getRequestHeaders === "function")) throw new Error("这个酒馆版本用不了 Vertex 直连");
         } else if (tavern) {
-            /* 后两条是「换个接口」才能好的事：开头写成「请先选择…」，让它们算配置问题，不去走自动重试 */
-            const t = tavernConn();
-            if (!String(c.tvModel || "").trim()) throw new Error("请先选择酒馆 API 的模型（点「拉取模型」，或点 ✎ 手填）");
-            if (!(ctx() && typeof ctx().getRequestHeaders === "function")) throw new Error("这个酒馆版本用不了酒馆 API");
-            if (!t.source) throw new Error("请先选择酒馆的 API 连接：没读到酒馆的连接设置，去酒馆「API 连接」页选好接口并连接一次");
-            if (t.textApi) throw new Error("请先选择 chat/completions 类的接口：酒馆现在连的是文本补全类接口（" + t.mainApi + "），「酒馆 API」用不了，换成「OpenAI 兼容」或「Vertex 直连」");
+            /* 原因都是「改一下设置」才能好的；开头是「请先…」= 配置问题，不走自动重试 */
+            const problem = tavernProblem();
+            if (problem) throw new Error(problem);
         } else {
             if (!c.extEndpoint) throw new Error("请先配置提取 API 地址");
             if (!c.extModel) throw new Error("请先选择提取模型");
@@ -3695,15 +3675,13 @@
             extAborts.delete(abortReq);
         }
 
-        if (!res.ok) throw new Error(vertex ? vertexErrorText(res.status, raw) : tavern ? tavernErrorText(res.status, raw) : "API " + res.status + "：" + raw.slice(0, 220));
+        if (!res.ok) throw new Error(vertex ? vertexErrorText(res.status, raw) : "API " + res.status + "：" + raw.slice(0, 220));
 
         const data = safeJson(raw, null);
         if (!data) throw new Error("API 返回不是 JSON：" + raw.slice(0, 180));
 
         const out = parseChatResponse(data);
         if (out) return out;
-        /* 酒馆 API：站点出错时酒馆后端回的是 200 + error，只带一句通用话 */
-        if (tavern && data.error) throw new Error(tavernErrorText(res.status, raw));
         /* 谷歌没给正文（被拦 / 空回复）时，酒馆后端回的是 200 + error.message */
         if (vertex && data.error && data.error.message) throw new Error("Vertex：" + String(data.error.message).slice(0, 300));
 
@@ -6328,7 +6306,7 @@
                         '<div class="sdg-hint">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>') +
                     foldHTML("site", "🔌 提取站点",
                     siteRowHTML("ext") +
-                    field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option><option value="tavern">酒馆 API（沿用酒馆当前连接）</option></select>') +
+                    field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option><option value="tavern">酒馆 API（选酒馆里的连接档案）</option></select>') +
                     '<div id="sdg-ext-box-openai">' +
                         field("API 地址", textInput("sdg-ext-endpoint", "extEndpoint", "https://api.xxx.com/v1")) +
                         field("API Key", textInput("sdg-ext-key", "extKey", "", "password")) +
@@ -6341,9 +6319,9 @@
                         '<div class="sdg-hint">密钥用酒馆 API 连接页里存的 Vertex 那把</div>' +
                     '</div>' +
                     '<div id="sdg-ext-box-tavern">' +
+                        field("酒馆连接", '<select id="sdg-ext-tavern-profile"></select>') +
                         '<div class="sdg-hint" id="sdg-ext-tavern-info"></div>' +
-                        '<div class="sdg-hint">地址和 Key 都用酒馆「API 连接」页当前选中的接口和里面已经存好的密钥，这里不用填。在酒馆里换了接口之后，回来点「拉取模型」重新选模型。</div>' +
-                        '<div class="sdg-hint" id="sdg-ext-tavern-warn" style="display:none !important">酒馆现在连的不是 chat/completions 类的接口，这个方式用不了：换成「OpenAI 兼容」或「Vertex 直连」。</div>' +
+                        '<div class="sdg-hint">列表就是酒馆 API 连接页「连接档案」里的全部档案，地址和 Key 用档案里存的那套，这里不用填。换了档案之后点「拉取模型」重新选模型。</div>' +
                     '</div>' +
                     modelRowHTML("ext")) +
                     foldHTML("sys", "💬 系统提示",
@@ -6618,7 +6596,15 @@
                 if (v === "vertex") seedVertexProfile();
                 if (v === "tavern") seedTavernProfile();
                 refreshSiteUI("ext");
-                setStatus("接口：" + (v === "vertex" ? "Vertex 直连" : v === "tavern" ? "酒馆 API（沿用酒馆当前连接）" : "OpenAI 兼容"), C_OK);
+                setStatus("接口：" + (v === "vertex" ? "Vertex 直连" : v === "tavern" ? "酒馆 API（选酒馆里的连接档案）" : "OpenAI 兼容"), C_OK);
+            });
+            on("#sdg-ext-tavern-profile", "change", function (e) {
+                saveProfileField("ext", "tvProfile", String(e.target.value || ""));
+                const t = tavernTarget();
+                /* 换了一套接口，模型跟着换成档案里记的那个；要别的点「拉取模型」再选 */
+                saveProfileField("ext", "tvModel", t ? t.model : "");
+                refreshSiteUI("ext");
+                setStatus("酒馆连接：" + (t ? t.name : "未选择"), C_OK);
             });
             on("#sdg-ext-vx-auth", "change", function (e) { saveProfileField("ext", "vxAuth", e.target.value === "full" ? "full" : "express"); refreshSiteUI("ext"); });
             on("#sdg-ext-vx-region", "change", function (e) {
@@ -6717,16 +6703,17 @@
             return;
         }
         if (kind === "ext" && isTavernExt()) {
-            /* 酒馆 API：让酒馆后端去查它当前接口的模型列表，和酒馆点「连接」时是同一个接口 */
-            const site = activeProfile(kind);
+            /* 酒馆 API：让酒馆后端去查所选档案的模型列表，和酒馆点「连接」时是同一个接口 */
+            const site = activeProfile(kind), t = tavernTarget();
+            if (!t) { setStatus(tavernProblem() || "请先选择酒馆连接", C_ERR); return; }
             setStatus("正在拉取模型…", C_OK);
-            const list = await tavernModels();
+            const list = await tavernModels(t);
             if (activeProfile(kind).id !== site.id || !isTavernExt()) return;
-            if (!list.length) { setStatus("没拉到酒馆当前接口的模型：先在酒馆「API 连接」页点一次「连接」，或点 ✎ 手填", C_WARN); return; }
+            if (!list.length) { setStatus("没拉到「" + t.name + "」的模型：点 ✎ 手填", C_WARN); return; }
             setProfileModels(kind, list);
-            if (!curModel(kind)) saveProfileField(kind, modelField(kind), tavernCurrentModel() || list[0]);
+            if (!curModel(kind)) saveProfileField(kind, modelField(kind), t.model || list[0]);
             refreshSiteUI(kind);
-            setStatus("已拉到酒馆当前接口的 " + list.length + " 个模型，下拉里选", C_OK);
+            setStatus("已拉到「" + t.name + "」的 " + list.length + " 个模型，下拉里选", C_OK);
             return;
         }
         const endpoint = kind === "gen" ? c.genEndpoint : c.extEndpoint;
@@ -6785,18 +6772,13 @@
         const c = cfg();
         if (isTavernExt()) {
             /* 和 Vertex 那条一样：真发一句 Hi 过去，走到哪一步算哪一步 */
-            if (!String(c.tvModel || "").trim()) { setStatus("请先选择酒馆 API 的模型", C_ERR); return; }
-            if (!(ctx() && typeof ctx().getRequestHeaders === "function")) { setStatus("这个酒馆版本用不了酒馆 API", C_ERR); return; }
-            const t = tavernConn();
-            if (!t.source) { setStatus("没读到酒馆的 API 连接设置：先在酒馆「API 连接」页选好接口并连接一次", C_ERR); return; }
-            if (t.textApi) { setStatus("酒馆现在连的是文本补全类接口（" + t.mainApi + "），「酒馆 API」用不了：换成「OpenAI 兼容」或「Vertex 直连」", C_ERR); return; }
+            const problem = tavernProblem();
+            if (problem) { setStatus(problem, C_ERR); return; }
             setStatus("正在测试连接…", C_OK);
             try {
                 const res = await sendExtractionRequest({ messages: [{ role: "user", content: "Hi" }], temperature: 0.4 });
-                const raw = await res.text();
-                if (!res.ok) throw new Error(tavernErrorText(res.status, raw));
-                const data = safeJson(raw, null);
-                if (data && data.error && !parseChatResponse(data)) throw new Error(tavernErrorText(res.status, raw));
+                const data = safeJson(await res.text(), null);
+                if (data && data.error && !parseChatResponse(data)) throw new Error(tavernErrorText(data.error.message));
                 setStatus("连接成功 ✓", C_OK);
             } catch (e) {
                 setStatus("连接失败：" + e.message, C_ERR);
@@ -6930,6 +6912,10 @@
         const c = ctx();
         if (c.eventSource && c.event_types) {
             c.eventSource.on(c.event_types.MESSAGE_RECEIVED, onMsgReceived);
+            /* 酒馆里新建 / 改 / 删了连接档案：面板上的「酒馆连接」下拉跟着更新 */
+            [c.event_types.CONNECTION_PROFILE_CREATED, c.event_types.CONNECTION_PROFILE_UPDATED, c.event_types.CONNECTION_PROFILE_DELETED].forEach(function (name) {
+                if (name) c.eventSource.on(name, function () { if (isTavernExt()) refreshTavernInfo(); });
+            });
             /* 酒馆在楼层 DOM 建好之后才发这个事件（非流式时 MESSAGE_RECEIVED 更早）：
                在这里补一次渲染，主模型自己写的标记能立刻变成槽位显示 */
             if (c.event_types.CHARACTER_MESSAGE_RENDERED) {
@@ -7052,7 +7038,7 @@
             genImageUnified, isModerationBlock, dropFloorImages, hasAnyImage, dropIfMarkersGone, healRecoveredUrl, healChatRecoveredRefs, applyKeepCutoff, sweepExternalLinks, replaceGalleryRef,
             parseChatResponse, callSubAI, runExtract, onStop, persistChat, generateForFloor, onRegenFloor,
             vertexRequestBody, vertexErrorText, tavernVertex, tavernVertexModels,
-            isTavernExt, tavernConn, tavernConnBody, tavernRequestBody, tavernModels, tavernCurrentModel, tavernInfoText, tavernErrorText, fetchModels, testExtConnection,
+            isTavernExt, tavernProfiles, tavernTarget, tavernProfileBody, tavernModels, tavernErrorText, fetchModels, testExtConnection,
             normalizeImageToDataUrl, persistGenImage, generateImage,
             applyCardBind, cardBindOnOpen, bindCard, unbindCard, refreshCardBindUI, currentCard
         };
