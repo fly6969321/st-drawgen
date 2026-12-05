@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.40（「酒馆 API」改成列出酒馆全部连接档案，选哪个用哪个）
+ *  生图工坊 · DrawGen v1.8.41（「酒馆 API」面板去掉多余的说明文字）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -151,12 +151,13 @@
  *    常见的几句配了排查提示）。只支持 chat/completions 类接口。
  *  · v1.8.40 「酒馆 API」改成列出酒馆 API 连接页「连接档案」里的全部档案：接口选「酒馆 API」后多一个
  *    「酒馆连接」下拉，选哪个档案就拉哪个的模型、按哪个发提取请求；v1.8.39 里只认酒馆当前连接的那套实现删掉。
+ *  · v1.8.41 「酒馆 API」下面那段说明文字去掉；档案信息那行平时不显示，只在酒馆里没有连接档案 / 选的档案被删时才提示。
  */
 (function () {
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.40";
+    const VERSION = "1.8.41";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1842,7 +1843,8 @@
         }
         saveProfiles("ext", list);
     }
-    /* 面板上「酒馆连接」下拉和它下面那行说明。酒馆里新建 / 删了档案、或者这里换了档案，都调它 */
+    /* 面板上「酒馆连接」下拉。酒馆里新建 / 删了档案、或者这里换了档案，都调它。
+       平时不出说明文字；只有出问题时（酒馆里没有档案 / 选的档案被删了）才出一行提示 */
     function refreshTavernInfo() {
         const all = tavernProfiles(), id = String(cfg().tvProfile || ""), t = tavernTarget();
         const sel = q("#sdg-ext-tavern-profile");
@@ -1852,10 +1854,10 @@
                 : '<option value="">（酒馆里还没有连接档案）</option>';
             sel.value = id;
         }
+        const note = !all.length ? "酒馆里还没有连接档案：去酒馆 API 连接页的「连接档案」那里新建一个。"
+            : t ? "" : (id ? "原来选的酒馆档案已经被删了，重新选一个。" : "请先在上面选一个酒馆连接");
         const ti = q("#sdg-ext-tavern-info");
-        if (ti) ti.textContent = !all.length ? "酒馆里还没有连接档案：去酒馆 API 连接页的「连接档案」那里新建一个。"
-            : !t ? "原来选的酒馆档案已经被删了，重新选一个。"
-            : "酒馆档案：" + t.name + " · " + (t.url || "官方地址") + (t.model ? " · 档案里的模型：" + t.model : "");
+        if (ti) { ti.textContent = note; setCss(ti, "display", note ? "" : "none"); }
     }
     function switchProfile(kind, id) {
         const list = getProfiles(kind);
@@ -6320,8 +6322,7 @@
                     '</div>' +
                     '<div id="sdg-ext-box-tavern">' +
                         field("酒馆连接", '<select id="sdg-ext-tavern-profile"></select>') +
-                        '<div class="sdg-hint" id="sdg-ext-tavern-info"></div>' +
-                        '<div class="sdg-hint">列表就是酒馆 API 连接页「连接档案」里的全部档案，地址和 Key 用档案里存的那套，这里不用填。换了档案之后点「拉取模型」重新选模型。</div>' +
+                        '<div class="sdg-hint" id="sdg-ext-tavern-info" style="display:none !important"></div>' +
                     '</div>' +
                     modelRowHTML("ext")) +
                     foldHTML("sys", "💬 系统提示",

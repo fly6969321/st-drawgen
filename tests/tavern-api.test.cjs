@@ -138,7 +138,9 @@ test('切到酒馆 API：地址 / Key 框收起，「酒馆连接」下拉列出
     assert.equal(f.settings.tvProfile, 'p_keung');
     assert.equal(f.profile().tvProfile, 'p_keung');
     assert.equal(f.$('#sdg-ext-model').value, 'k-default', '模型默认用档案里记的');
-    assert.equal(f.$('#sdg-ext-tavern-info').textContent, '酒馆档案：keung · https://keung.test/v1 · 档案里的模型：k-default');
+    assert.equal(f.$('#sdg-ext-tavern-info').style.display, 'none', '平时不出说明文字');
+    assert.equal(f.$('#sdg-ext-tavern-info').textContent, '');
+    assert.ok(!f.w.document.querySelector('#sdg-panel').textContent.includes('列表就是酒馆 API 连接页'), '面板里没有那段说明文案');
     assert.equal(f.settings.extModel, 'relay-model', 'OpenAI 兼容那份模型不动');
     assert.equal(f.settings.extKey, 'PRIVATE_EXTRACT_KEY', 'OpenAI 兼容那份 Key 原地保留');
     assert.ok(/接口：酒馆 API/.test(f.status()), f.status());
@@ -161,7 +163,7 @@ test('换一个档案：存进站点，模型跟着换成那个档案的，说�
     assert.equal(f.profile().tvProfile, 'p_gg');
     assert.equal(f.settings.tvModel, 'gpt-4o');
     assert.equal(f.$('#sdg-ext-model').value, 'gpt-4o');
-    assert.equal(f.$('#sdg-ext-tavern-info').textContent, '酒馆档案：gg · 官方地址 · 档案里的模型：gpt-4o');
+    assert.equal(f.$('#sdg-ext-tavern-info').style.display, 'none', '正常情况下不出说明文字');
     assert.ok(/酒馆连接：gg/.test(f.status()), f.status());
 });
 
@@ -284,6 +286,7 @@ test('没档案可用（酒馆里没建 / 选的那个被删了）：发请求�
     none.useTavern();
     assert.deepEqual(none.profileOptions(), [['', '（酒馆里还没有连接档案）']]);
     assert.match(none.$('#sdg-ext-tavern-info').textContent, /酒馆里还没有连接档案/);
+    assert.equal(none.$('#sdg-ext-tavern-info').style.display, '', '出问题时才出提示行');
     await assert.rejects(none.extract(), /请先在酒馆 API 连接页的「连接档案」里新建一个连接档案/);
     await none.fetchModels();
     assert.ok(/新建一个连接档案/.test(none.status()), none.status());
@@ -297,6 +300,7 @@ test('没档案可用（酒馆里没建 / 选的那个被删了）：发请求�
     gone.emit('CONNECTION_PROFILE_DELETED');
     assert.equal(gone.$('#sdg-ext-tavern-profile').value, '', '下拉里不再选中那个');
     assert.equal(gone.$('#sdg-ext-tavern-info').textContent, '原来选的酒馆档案已经被删了，重新选一个。');
+    assert.equal(gone.$('#sdg-ext-tavern-info').style.display, '');
     await assert.rejects(gone.extract(), /请先选择酒馆连接：原来选的档案已经在酒馆里删掉了/);
     await gone.fetchModels();
     assert.ok(/原来选的档案已经在酒馆里删掉了/.test(gone.status()), gone.status());
