@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.56
+ *  叽叽画室 · DrawGen v1.8.57
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.56";
+    const VERSION = "1.8.57";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1428,6 +1428,32 @@
         try { const c = ctx(); c.extensionSettings[EXT_KEY][key] = val; saveNow(); } catch (e) {}
     }
 
+    function restoreExtractionRules(st) {
+        const rules = safeJson(st.rulesJson, []);
+        if (!Array.isArray(rules)) return;
+        const presets = rules.filter(p => p && p.id);
+        if (!presets.length) return; // 只有旧文本时，getPresets 会用它创建默认预设。
+
+        const oldText = typeof st.extRules === "string" ? st.extRules : "";
+        let current = presets.find(p => p.id === st.rulesId);
+        if (current && typeof current.text === "string" && current.text === st.extRules) return;
+        if (!current) {
+            current = oldText.trim() ? presets.find(p => p.text === oldText) : presets[0];
+            if (!current) {
+                current = { id: newId(), name: "恢复的提取规则", text: oldText };
+                rules.push(current);
+                st.rulesJson = JSON.stringify(rules);
+            }
+        }
+        if (typeof current.text !== "string") {
+            current.text = oldText;
+            st.rulesJson = JSON.stringify(rules);
+        }
+        st.rulesId = current.id;
+        st.extRules = current.text;
+        saveNow();
+    }
+
     function loadSettings() {
         try {
             const es = ctx().extensionSettings;
@@ -1523,10 +1549,7 @@
                 });
                 if (fixed) { st[k] = JSON.stringify(list); log("已给 " + fixed + " 个撞号的预设换了新编号：", k); }
             });
-            /* 旧配置可能先保存了选中的预设编号，提取用的副本还没写入。 */
-            const rules = safeJson(st.rulesJson, []);
-            const selectedRule = Array.isArray(rules) && rules.find(p => p && p.id && p.id === st.rulesId);
-            if (selectedRule && typeof selectedRule.text === "string") st.extRules = selectedRule.text;
+            restoreExtractionRules(st);
 
             /* 旧站点原先共用同一个代理开关，第一次补齐时沿用旧值。 */
             const genProfiles = safeJson(st.genProfilesJson, []);

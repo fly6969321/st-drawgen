@@ -319,3 +319,35 @@ test('OpenAI 兼容和 Vertex：切换预设或直接编辑后，整段与分层
         }
     }
 });
+
+test('修复丢失或失效的规则编号，选中的名称、编辑框和实际请求保持一致', async t => {
+    const panel = { id: 'panels', name: '三格', text: '按三格顺序逐格提取。' };
+    const light = { id: 'light', name: '光线', text: '描写自然光。' };
+    const presets = JSON.stringify([panel, light]);
+    for (const [id, flat, selected] of [
+        ['', '', panel], ['deleted', '', panel], ['deleted', light.text, light]
+    ]) {
+        const f = fixture(t, { rulesJson: presets, rulesId: id, extRules: flat });
+        assert.equal(f.settings.rulesId, selected.id);
+        assert.equal(f.$('#sdg-rules-p').value, selected.id);
+        assert.equal(f.$('#sdg-rules').value, selected.text);
+        await f.extract();
+        assert.ok(f.calls.at(-1).body.messages[1].content.includes('【提取规则】\n' + selected.text + '\n\n'));
+    }
+});
+
+test('旧规则正文没有匹配预设时完整保留，连续重载不会产生重复预设', async t => {
+    const original = { id: 'comic', name: '漫画', text: '分三格。' };
+    const custom = '写实摄影。\n每个动作单独取景。';
+    const f = fixture(t, { rulesJson: JSON.stringify([original]), rulesId: 'deleted', extRules: custom });
+    const list = JSON.parse(f.settings.rulesJson);
+    assert.equal(list.length, 2);
+    assert.deepEqual(list[0], original);
+    assert.equal(list[1].text, custom);
+    const reloaded = fixture(t, clone(f.settings));
+    assert.equal(reloaded.settings.rulesJson, f.settings.rulesJson);
+    assert.equal(reloaded.$('#sdg-rules-p').value, list[1].id);
+    assert.equal(reloaded.$('#sdg-rules').value, custom);
+    await reloaded.extract();
+    assert.ok(reloaded.calls.at(-1).body.messages[1].content.includes(custom));
+});
