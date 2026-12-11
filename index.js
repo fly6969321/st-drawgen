@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.55
+ *  叽叽画室 · DrawGen v1.8.56
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.55";
+    const VERSION = "1.8.56";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -2875,8 +2875,12 @@
         const out = {}; let n = 0;
         LAYERS.forEach(function (l) {
             /* 漏闭标签时只读到下一层，避免把后面的服装、动作等一起吞进本层。 */
-            const m = txt.match(new RegExp("<\\s*" + l + "\\s*>([\\s\\S]*?)(?:<\\s*\\/\\s*" + l + "\\s*>|" + nextLayer + "|$)", "i"));
-            if (m) { out[l] = String(m[1] || "").trim(); n++; }
+            const pattern = new RegExp("<\\s*" + l + "\\s*>([\\s\\S]*?)(?:<\\s*\\/\\s*" + l + "\\s*>|" + nextLayer + "|$)", "gi");
+            const values = Array.from(txt.matchAll(pattern), function (match) { return match[1].trim(); });
+            if (!values.length) return;
+            const written = values.filter(function (v) { return v && !isNoChange(v); });
+            out[l] = written.length ? written.join("\n") : (values.find(isNoChange) || "");
+            n++;
         });
         return n ? out : null;
     }
@@ -3584,9 +3588,14 @@
             if (ch.text) return String(ch.text).trim();
             if (ch.delta && ch.delta.content) return String(ch.delta.content).trim();
         }
-        if (data.content && Array.isArray(data.content) && data.content[0]) {
-            if (data.content[0].text) return String(data.content[0].text).trim();
-            if (typeof data.content[0] === "string") return String(data.content[0]).trim();
+        if (Array.isArray(data.content)) {
+            const blocks = [];
+            for (const part of data.content) {
+                if (typeof part === "string") blocks.push(part);
+                else if (part && (!part.type || part.type === "text" || part.type === "output_text") && typeof part.text === "string") blocks.push(part.text);
+            }
+            const text = blocks.join("\n").trim();
+            if (text) return text;
         }
         if (data.response) return String(data.response).trim();
         if (data.text) return String(data.text).trim();
@@ -3626,7 +3635,7 @@
         return fetchWithTimeout(url, fetchOptions, Number(c.requestTimeout || 0) * 1000);
     }
 
-    async function callSubAI(text, supplement, layerOpts) {
+    async function callSubAI(text, supplement, layerOpts, responseInfo) {
         const c = cfg();
         const vertex = isVertexExt(), tavern = isTavernExt();
         if (vertex) {
@@ -3682,20 +3691,17 @@
         const data = safeJson(raw, null);
         if (!data) throw new Error("API 返回不是 JSON：" + raw.slice(0, 180));
 
+        const choice = data.choices && data.choices[0];
+        const outputLimited = (choice && choice.finish_reason === "length") || data.stop_reason === "max_tokens";
+        if (responseInfo) responseInfo.outputLimited = outputLimited;
         const out = parseChatResponse(data);
         if (out) return out;
         /* 谷歌没给正文（被拦 / 空回复）时，酒馆后端回的是 200 + error.message */
         if (vertex && data.error && data.error.message) throw new Error("Vertex：" + String(data.error.message).slice(0, 300));
 
-        let finish = "", hadReasoning = false;
-        try {
-            const ch0 = data.choices && data.choices[0];
-            if (ch0 && ch0.finish_reason) finish = ch0.finish_reason;
-            const m0 = ch0 && ch0.message;
-            hadReasoning = !!(m0 && ((m0.reasoning_content && String(m0.reasoning_content).trim()) ||
-                                     (m0.reasoning && String(m0.reasoning).trim())));
-        } catch (e) {}
-        if (finish === "length") throw new Error("模型只顾着思考，正文被截断了（finish_reason=length）。换个不思考的模型，或把站点的输出上限调高。原始返回：" + raw.slice(0, 160));
+        const message = choice && choice.message;
+        const hadReasoning = message && (String(message.reasoning_content || "").trim() || String(message.reasoning || "").trim());
+        if (outputLimited) throw new Error("提取接口已达到输出上限，但没有返回正文（" + (data.stop_reason === "max_tokens" ? "stop_reason=max_tokens" : "finish_reason=length") + "）。");
         if (hadReasoning) throw new Error("模型只输出了思考内容、没给正文。换个不思考的模型试试。原始返回：" + raw.slice(0, 160));
         throw new Error("无法解析响应：" + raw.slice(0, 220));
     }
@@ -5425,7 +5431,8 @@
                 const locks = opts.locks || layerLocks();
                 layerOpts = { prev: prevLayers(targetIdx), locks: locks };
             }
-            const raw = await callSubAI(text, supplement || "", layerOpts);
+            const responseInfo = {};
+            const raw = await callSubAI(text, supplement || "", layerOpts, responseInfo);
             if (runId !== extractEpoch) return;
             if (!floorTargetMatches(target)) {
                 setStatus("提取期间回复已切换或修改，已跳过旧结果，请在目标回复重新提取", C_WARN);
@@ -5458,6 +5465,11 @@
                 setStatus("提取完成", C_OK);
             }
             setPreview(desc);
+            if (responseInfo.outputLimited) {
+                const warning = "提取接口已达到输出上限，当前显示已返回的部分内容。";
+                setStatus(warning, C_WARN);
+                if (opts.auto) toast(warning, null);
+            }
 
             if (opts.auto) {
                 /* 自动生图前先把提示词写入楼层并让楼层更新落盘、绘制出来。
@@ -6249,7 +6261,7 @@
             '<button type="button" id="' + pre + '-model-edit" class="sdg-minibtn" title="手动输入">' + glyph("edit") + '</button>' +
         '</div>' +
         '<input id="' + pre + '-model" type="text" class="sdg-model-input" placeholder="手动填模型名" value="' + esc(curModel(kind)) + '">', "model") +
-        '<div class="sdg-btns"><button type="button" id="' + pre + '-fetch-models">' + glyph("model") + '拉取模型</button><button type="button" id="' + pre + '-test">' + glyph("test") + (kind === "gen" ? "测试生图" : "测试连接") + '</button></div>';
+        '<div class="sdg-btns sdg-model-actions"><button type="button" class="sdg-fetch-models" id="' + pre + '-fetch-models">' + glyph("model") + '拉取模型</button><button type="button" id="' + pre + '-test">' + glyph("test") + (kind === "gen" ? "测试生图" : "测试连接") + '</button></div>';
     }
 
     /* 提取页分区：点标题收起 / 展开，开合状态记住 */

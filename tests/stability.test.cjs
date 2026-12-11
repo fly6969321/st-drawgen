@@ -634,3 +634,36 @@ test('a 404 from the delete endpoint still counts as cleaned', async t => {
     };
     assert.equal(await debug.cleanupOldImages(true), 1, '文件早就不在也算清掉，不要反复重试');
 });
+
+test('整段提取保留站点分成多个内容块返回的全部正文', async t => {
+    const mes = '车站告别，上车，过桥，夜里抵达。';
+    const { w, debug } = fixture(t, {
+        extEndpoint: 'https://mock.test/v1', extModel: 'demo', extProxy: false, layered: false
+    }, [msgWithSwipes(mes)]);
+    const content = [
+        { type: 'thinking', thinking: 'internal' }, { type: 'text', text: 'At the station.' },
+        'On the train.', { type: 'tool_use', text: 'tool metadata' },
+        { text: 'Across the bridge.' }, { type: 'output_text', text: 'Arrival at night.' }
+    ];
+    w.fetch = async () => ({ ok: true, text: async () => JSON.stringify({ content, stop_reason: 'end_turn' }) });
+    await debug.runExtract(mes, '', { targetIdx: 0 });
+    assert.equal(w.document.querySelector('#sdg-preview').value, 'At the station.\nOn the train.\nAcross the bridge.\nArrival at night.');
+    assert.equal(w.document.querySelector('#sdg-status').textContent, '提取完成');
+});
+
+test('提取用完输出额度时保留部分正文并在面板标出截断', async t => {
+    const mes = '列车已经抵达。';
+    const { w, debug } = fixture(t, {
+        extEndpoint: 'https://mock.test/v1', extModel: 'demo', extProxy: false, layered: false,
+    }, [msgWithSwipes(mes)]);
+    const partial = 'On the platform';
+    for (const response of [
+        { choices: [{ message: { content: partial }, finish_reason: 'length' }] },
+        { content: [{ type: 'text', text: partial }], stop_reason: 'max_tokens' },
+    ]) {
+        w.fetch = async () => ({ ok: true, text: async () => JSON.stringify(response) });
+        await debug.runExtract(mes, '', { targetIdx: 0 });
+        assert.equal(w.document.querySelector('#sdg-preview').value, partial);
+        assert.match(w.document.querySelector('#sdg-status').textContent, /输出上限/);
+    }
+});

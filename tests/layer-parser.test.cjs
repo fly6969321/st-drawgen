@@ -73,3 +73,20 @@ test('容错解析不改变空层、缺层、锁定与 NO_CHANGE 的合并含义
         camera: '', env: 'old room', mood: '', chars: '', outfit: 'old outfit', pose: '',
     });
 });
+
+test('一次返回多组分层时，每一层都按原顺序保留后续画面', t => {
+    const debug = fixture(t);
+    const shots = ['Station', 'Train', 'Bridge', 'Arrival'];
+    const parsed = debug.parseLayers(shots.map(shot => `<camera>${shot}<pose>${shot} pose</pose>`).join('\n'));
+    assert.equal(parsed.camera, shots.join('\n'));
+    assert.equal(parsed.pose, shots.map(shot => shot + ' pose').join('\n'));
+});
+
+test('同一层多次返回时，空值和沿用标记不会覆盖正文，锁定仍优先', t => {
+    const debug = fixture(t);
+    const parsed = debug.parseLayers('<env>NO_CHANGE</env><env></env><outfit>NO_CHANGE</outfit><outfit>coat</outfit><pose>sit</pose><pose>stand</pose>');
+    const merged = debug.mergeLayers(parsed, { env: 'old room', pose: 'locked pose' }, { pose: true });
+    assert.equal(merged.env, 'old room');
+    assert.equal(merged.outfit, 'coat');
+    assert.equal(merged.pose, 'locked pose');
+});
