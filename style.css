@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.48 */
+/* 叽叽画室 · DrawGen v1.8.49 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -290,7 +290,7 @@
     align-items: center !important;
     justify-content: space-between !important;
     gap: 6px !important;
-    padding: 3px 10px !important;
+    padding: 5.5px 10px !important;
     background: var(--sdg-header-tint) !important;
     border-bottom: 1px solid var(--sdg-line) !important;
     cursor: move !important;
@@ -356,7 +356,11 @@
 }
 
 #sdg-status {
-    flex: none !important; padding: 0 3px !important; min-height: 16px !important; max-height: 96px !important; overflow-y: auto !important;
+    flex: none !important;
+    padding: 4px 3px !important;
+    min-height: 24px !important;
+    max-height: 104px !important;
+    overflow-y: auto !important;
     font-size: 12px !important; line-height: 1.45 !important; color: var(--sdg-ok) !important; overflow-wrap: anywhere !important; white-space: pre-wrap !important;
 }
 #sdg-status::before {
@@ -1152,6 +1156,35 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     /* 上边缘下移 60px、下边缘上移 60px → 面板整体矮 120px */
     #sdg-panel { width: 96vw !important; left: 2vw !important; top: calc(2vh + 60px) !important; max-height: calc(94vh - 120px) !important; }
     #sdg-layers { grid-template-columns: 1fr !important; }
+
+    /* 手机屏上提高纸面和强调色的不透明度，减少聊天背景透色。 */
+    #sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, #sdgd-root, #sdg-image-preview {
+        --sdg-bg: #37343be8 !important;
+        --sdg-bg2: #655c6078 !important;
+        --sdg-header-tint: #d6a5aa32 !important;
+        --sdg-field: #403d446b !important;
+        --sdg-btn: #b7acaa32 !important;
+        --sdg-line: #f3ded338 !important;
+        --sdg-field-line: #ebd4cb65 !important;
+        --sdg-blue: #a4c6d365 !important;
+        --sdg-blue-soft: #93b7c540 !important;
+        --sdg-blush: #d6a5aa69 !important;
+        --sdg-rose: #c89c9f47 !important;
+    }
+    #sdg-panel[data-theme="day"], #sdg-ball[data-theme="day"], #sdg-editor[data-theme="day"],
+    :where(html[data-sdg-theme="day"]) :is(.sdg-slot, #sdgd-root, #sdg-image-preview) {
+        --sdg-bg: #fcf7efeb !important;
+        --sdg-bg2: #fffdf8bb !important;
+        --sdg-header-tint: #efbfc94d !important;
+        --sdg-field: #fffffc9e !important;
+        --sdg-btn: #f1e9e28c !important;
+        --sdg-line: #aa908346 !important;
+        --sdg-field-line: #9e837462 !important;
+        --sdg-blue: #bed4dfb2 !important;
+        --sdg-blue-soft: #c5dbe692 !important;
+        --sdg-blush: #ebc0bbac !important;
+        --sdg-rose: #efd3cda6 !important;
+    }
 }
 }
 @media (max-width: 720px) {
