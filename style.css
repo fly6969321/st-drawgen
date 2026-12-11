@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.54 */
+/* 叽叽画室 · DrawGen v1.8.55 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -190,6 +190,7 @@
     --sdg-blue-soft: #93b7c529 !important;
     --sdg-rose: #c89c9f2e !important;
     --sdg-gen-fill: #70585f !important;
+    --sdg-panel-edge: #634c53 !important;
     --sdg-rose-ink: #ffdbdb !important;
     --sdg-ok: #d5e9ed !important;
     --sdg-err: #f4b6b1 !important;
@@ -226,6 +227,7 @@
     --sdg-blue-soft: #c5dbe664 !important;
     --sdg-rose: #efd3cd7a !important;
     --sdg-gen-fill: #efd4d1 !important;
+    --sdg-panel-edge: #dcc1bc !important;
     --sdg-rose-ink: #79534f !important;
     --sdg-ok: #496773 !important;
     --sdg-err: #8a4547 !important;
@@ -281,7 +283,7 @@
     flex-direction: column !important;
     background: var(--sdg-bg) !important;
     color: var(--sdg-fg) !important;
-    border: 2px solid var(--sdg-gen-fill) !important;
+    border: 2px solid var(--sdg-panel-edge) !important;
     border-radius: 19px !important;
     box-shadow: var(--sdg-shadow) !important;
     -webkit-backdrop-filter: blur(12px) !important;
