@@ -89,8 +89,11 @@ test('history paging and collapse still work; re-rendered images remain clickabl
     f.click(f.image());
     assert.equal(f.preview().querySelector('img').getAttribute('src'), A);
     f.click(f.preview());
+    const barIcon = () => f.text.querySelector('.sdg-bar-ico use').getAttribute('href');
+    assert.equal(barIcon(), '#sdg-g-dog');
     f.click(f.text.querySelector('.sdg-bar'));
     assert.equal(f.text.querySelector('.sdg-imgbox').style.display, 'none');
+    assert.equal(barIcon(), '#sdg-g-dog');
     f.click(f.text.querySelector('.sdg-bar'));
     assert.equal(f.text.querySelector('.sdg-imgbox').style.display, '');
     f.click(f.image());

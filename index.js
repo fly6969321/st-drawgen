@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.45
+ *  叽叽画室 · DrawGen v1.8.46
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.45";
+    const VERSION = "1.8.46";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -5052,7 +5052,7 @@
         }
         const barHTML =
             '<div class="sdg-bar' + (open ? "" : " closed") + '">' +
-                '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + glyph("gen") + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
+                '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + glyph("dog") + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
                 '<span class="sdg-bar-r">' +
                     (total > 1
                         ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张">' + glyph("left") + '</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张">' + glyph("right") + '</button></span>'
@@ -5963,7 +5963,7 @@
         '<path fill="none" d="M29.5 34c0 2-2 3-4 2m4-2c0 2 2 3 4 2"/>' +
         '<path stroke="#dfa6a3" stroke-width="3" d="m17 31 3 1m18-1 3-1"/>' +
         '<path fill="#dfa6a3" d="M18 43q10 5 20 0l-5 9-6-5-5 2Z"/>' +
-        '<g transform="rotate(32 47 39)"><path fill="#acc6d5" d="M44 20h6v31l-3 8-3-8Z"/><path fill="#fffaf1" d="m44 50 3 9 3-9Z"/><path d="m46 56 1 3 1-3" fill="#674b46"/></g>' +
+        '<g transform="rotate(31 46 39)"><path fill="#acc6d5" d="M43 29h6l-1 25q-.5 4-2.5 4T44 54Z"/><path fill="#fffaf1" d="M42.5 24h7v6h-7Z"/><path fill="#dfa6a3" d="M43 24c-3-6 3-8 5-15 5 7 5 11 1 15Z"/></g>' +
         '<path fill="#fffaf1" d="M37 45c1-4 4-6 7-4 3 2 1 6-2 8-2 2-4 2-5 1"/>' +
         '</g>';
     // 两张页签插画和分区小贴纸共用纸白、可可、豆沙、雾蓝四种画材色。
