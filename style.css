@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.52 */
+/* 叽叽画室 · DrawGen v1.8.53 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -124,7 +124,7 @@
     flex: none !important;
     width: 42px !important;
     height: 42px !important;
-    background: #fffaf1 !important;
+    background: linear-gradient(var(--sdg-blue), var(--sdg-blue)), var(--sdg-option) !important;
     border: 1px solid var(--sdg-key-edge) !important;
     border-radius: 50% 50% 44% 44% !important;
     box-shadow: none !important;
