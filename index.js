@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.42（猫咪画室界面）
+ *  叽叽画室 · DrawGen v1.8.43
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -157,7 +157,8 @@
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.42";
+    const DISPLAY_NAME = "叽叽画室";
+    const VERSION = "1.8.43";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -3371,10 +3372,10 @@
                 else if (bar) bar.insertAdjacentHTML("afterbegin", html);
             };
             const want = !!(msg && !msg.is_user && injectRecord(msg));
-            if (want && !hasR) put('<div title="生图工坊：按当前模板重新注入这层" class="mes_button ' + MES_BTN_REINJECT + ' interactable" tabindex="0">' + glyph("inject") + '</div>');
+            if (want && !hasR) put('<div title="' + DISPLAY_NAME + '：按当前模板重新注入这层" class="mes_button ' + MES_BTN_REINJECT + ' interactable" tabindex="0">' + glyph("inject") + '</div>');
             else if (!want && hasR) { try { hasR.remove(); } catch (e) {} }
             const wantG = !!(msg && !msg.is_user && (hasAnyImage(msg) || mayHaveMarkers(msg.mes)));
-            if (wantG && !hasG) put('<div title="生图工坊：这层的标记全部重新生图" class="mes_button ' + MES_BTN_REGEN + ' interactable" tabindex="0">' + glyph("gen") + '</div>');
+            if (wantG && !hasG) put('<div title="' + DISPLAY_NAME + '：这层的标记全部重新生图" class="mes_button ' + MES_BTN_REGEN + ' interactable" tabindex="0">' + glyph("gen") + '</div>');
             else if (!wantG && hasG) { try { hasG.remove(); } catch (e) {} }
         });
         return 0;
@@ -5963,21 +5964,21 @@
         left: "m14 6-6 6 6 6", right: "m10 6 6 6-6 6",
         test: "m3 13 4 0 3-7 4 13 3-7h4"
     };
-    const STUDIO_CAT = '<g stroke="#453d36" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">' +
-        '<path fill="#fff2cf" d="M9 27 11 9q1-3 4 0l9 9q6-2 11 0l11-9q3-2 3 2l1 19q5 7 3 13-3 12-22 13Q11 56 7 44q-3-9 2-17Z"/>' +
-        '<path fill="#daaa85" stroke="none" d="m12 23 2-11 8 8-5 3Zm29 0 6-10 1 14q-3 8-9 7-8-2-5-9 2-4 7-2Z"/>' +
-        '<path fill="#adc8b8" d="M11 20q1-7 8-10 5-2 10 0 6 1 8 6 0 2-4 3l-18 5q-5 1-4-4Z"/>' +
+    const STUDIO_CAT = '<g stroke="#665c70" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">' +
+        '<path fill="#fff6f3" d="M9 27 11 9q1-3 4 0l9 9q6-2 11 0l11-9q3-2 3 2l1 19q5 7 3 13-3 12-22 13Q11 56 7 44q-3-9 2-17Z"/>' +
+        '<path fill="#e0cbd0" stroke="none" d="m12 23 2-11 8 8-5 3Zm29 0 6-10 1 14q-3 8-9 7-8-2-5-9 2-4 7-2Z"/>' +
+        '<path fill="#cbbfdc" d="M11 20q1-7 8-10 5-2 10 0 6 1 8 6 0 2-4 3l-18 5q-5 1-4-4Z"/>' +
         '<path fill="none" d="m22 9 1-4 4 1M17 33q2-4 5 0m12 0q2-4 5 0m-13 3 2.5 2 2-2Zm2.5 2q-1 5-5 2m5-2q2 5 5 1M14 37l-6-1m6 5-7 1m34-5 7-2"/>' +
-        '<path stroke="#da9a90" d="m17 37 2 1m17-1 2-1"/>' +
-        '<path fill="#dda286" d="m36 49 16-24 4 3-17 24-5 3Z"/><path fill="#e8cc9e" d="m49 29 4-6 4 3-4 6Z"/>' +
-        '<path fill="#788f9e" d="M52 24q0-5 4-7 4-2 4-5 3 9-3 14Z"/></g>';
-    const STUDIO_DESK = '<g stroke-linecap="round" stroke-linejoin="round" stroke="#27322c" stroke-width="1.6">' +
-        '<g transform="rotate(-8 31 23)"><path fill="#e8d7b4" d="M8 7h37v30H8z"/><path fill="#9ebbae" d="M12 11h29v19H12z"/>' +
-        '<path fill="#698b78" d="m13 29 9-10 6 6 4-4 8 8Z"/><circle cx="34" cy="16" r="2.6" fill="#edcc96" stroke="none"/>' +
-        '<path fill="#bdadbe" d="m19 5 13 1-1 5-13-1Z"/></g>' +
-        '<path fill="#e1b29d" d="m58 26-6-16 1-5 4 3 6 17Z"/><path fill="#d6c7dc" d="m63 26 4-21 3 1-3 21Z"/>' +
-        '<path fill="#cdb48c" d="m68 25 7-13 3 1-7 14Z"/><path fill="#b6cbbb" d="m53 23 21-2-2 16-14 1Z"/>' +
-        '<path fill="none" stroke="#59826b" d="m59 27 1.5 6m5-7-.5 6"/><path fill="none" stroke="#9eb7a0" d="M8 41h65m7-23 3-1m-4-3 1-2"/></g>';
+        '<path stroke="#d8adba" d="m17 37 2 1m17-1 2-1"/>' +
+        '<path fill="#dfbfd1" d="m36 49 16-24 4 3-17 24-5 3Z"/><path fill="#e1d4df" d="m49 29 4-6 4 3-4 6Z"/>' +
+        '<path fill="#9baac2" d="M52 24q0-5 4-7 4-2 4-5 3 9-3 14Z"/></g>';
+    const STUDIO_DESK = '<g stroke-linecap="round" stroke-linejoin="round" stroke="#676073" stroke-width="1.6">' +
+        '<g transform="rotate(-8 31 23)"><path fill="#faf2f4" d="M8 7h37v30H8z"/><path fill="#ccdce8" d="M12 11h29v19H12z"/>' +
+        '<path fill="#a6baca" d="m13 29 9-10 6 6 4-4 8 8Z"/><circle cx="34" cy="16" r="2.6" fill="#efd7db" stroke="none"/>' +
+        '<path fill="#c6b8d8" d="m19 5 13 1-1 5-13-1Z"/></g>' +
+        '<path fill="#dfbdce" d="m58 26-6-16 1-5 4 3 6 17Z"/><path fill="#c4cce0" d="m63 26 4-21 3 1-3 21Z"/>' +
+        '<path fill="#d6c8dc" d="m68 25 7-13 3 1-7 14Z"/><path fill="#d9cbe4" d="m53 23 21-2-2 16-14 1Z"/>' +
+        '<path fill="none" stroke="#968aa7" d="m59 27 1.5 6m5-7-.5 6"/><path fill="none" stroke="#aea4bb" d="M8 41h65m7-23 3-1m-4-3 1-2"/></g>';
     function installStudioIcons() {
         if (document.getElementById("sdg-studio-symbols")) return;
         const sprite = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -6004,7 +6005,7 @@
         if (ball) return ball;
         ball = document.createElement("div");
         ball.id = "sdg-ball";
-        ball.title = "生图工坊";
+        ball.title = DISPLAY_NAME;
         ball.innerHTML = brandMark();
         document.body.appendChild(ball);
 
@@ -6270,7 +6271,7 @@
         const sysOpts = sysList.map(p => '<option value="' + esc(p.id) + '"' + (p.id === cfg().extActiveSystemPrompt ? " selected" : "") + '>' + esc(p.name) + '</option>').join("");
         return '' +
         '<div id="sdg-panel-head">' +
-            '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">生图工坊<small>DrawGen · v' + VERSION + '</small></span></span>' +
+            '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>DrawGen · v' + VERSION + '</small></span></span>' +
             '<span class="sdg-desk-art" aria-hidden="true">' + glyph("desk") + '</span>' +
             '<span class="sdg-head-r">' +
                 '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
@@ -6332,7 +6333,7 @@
                     '<div class="sdg-hint">生图超时或点「停止」不会补发。保留张数：只留最新的 N 张本地图片，超出的旧图连文件一起删；0 = 不清理。</div>' +
 
                     '<h5>' + glyph("paw") + '插件</h5>' +
-                    chk("sdg-enabled", "enabled", "启用生图工坊") +
+                    chk("sdg-enabled", "enabled", "启用" + DISPLAY_NAME) +
                     chk("sdg-show-ball", "showBall", "显示悬浮球") +
                     chk("sdg-gen-retry", "genRetryOnce", "失败后自动重试一次") +
                     chk("sdg-gen-proxy", "genProxy", "走酒馆后端代理（绕跨域，随站点保存）") +
@@ -6953,7 +6954,7 @@
         '<div id="sdgd-root" class="extension_settings">' +
             '<div class="inline-drawer">' +
                 '<div class="inline-drawer-toggle inline-drawer-header">' +
-                    '<b class="sdgd-brand">' + brandMark() + '生图工坊 <small>DrawGen</small></b>' +
+                    '<b class="sdgd-brand">' + brandMark() + DISPLAY_NAME + ' <small>DrawGen</small></b>' +
                     '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down">' + glyph("right") + '</div>' +
                 '</div>' +
                 '<div class="inline-drawer-content">' +

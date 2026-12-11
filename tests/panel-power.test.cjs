@@ -65,6 +65,17 @@ test('顶栏悬浮球按钮（猫爪）：点一下隐藏并变暗，再点恢�
     assert.ok(!btn.classList.contains('sdg-ball-off'), '图标恢复');
 });
 
+test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名', t => {
+    const { w } = fixture(t);
+    const d = w.document;
+    const name = require('../manifest.json').display_name;
+    assert.equal(name, '叽叽画室');
+    assert.ok(d.querySelector('.sdg-wordmark').textContent.startsWith(name));
+    assert.ok(d.querySelector('.sdgd-brand').textContent.startsWith(name));
+    assert.equal(d.querySelector('#sdg-ball').title, name);
+    assert.equal(d.querySelector('#sdg-enabled').closest('label').textContent, '启用' + name);
+});
+
 test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和预览', t => {
     const { w } = fixture(t, { theme: 'night' });
     const d = w.document;
