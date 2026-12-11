@@ -286,3 +286,36 @@ test('测试连接：Vertex 走酒馆 Vertex 通道发一条 Hi，成功 / 失�
     await f.debug.testExtConnection();
     assert.ok(/连接失败：Vertex 报错 404：Publisher Model was not found/.test(f.status()), f.status());
 });
+
+test('重开插件时，所选规则预设与旧副本不同，界面和提取请求都采用所选正文', async t => {
+    const rule = '用三格依次交代人物、手部特写和主画面。';
+    const presets = [{ id: 'single', name: '单幅', text: '' }, { id: 'panels', name: '分镜', text: rule }];
+    for (const [id, stale, expected] of [['panels', '', rule], ['single', rule, '']]) {
+        const f = fixture(t, { rulesJson: JSON.stringify(presets), rulesId: id, extRules: stale });
+        assert.equal(f.$('#sdg-rules-p').value, id);
+        assert.equal(f.$('#sdg-rules').value, expected);
+        await f.extract();
+        const prompt = f.calls.at(-1).body.messages[1].content;
+        assert.equal(prompt.includes('【提取规则】'), Boolean(expected));
+        assert.equal(prompt.includes(rule), Boolean(expected));
+    }
+});
+
+test('OpenAI 兼容和 Vertex：切换预设或直接编辑后，整段与分层请求都带当前规则', async t => {
+    const rule = '分三格描述签字的经过。';
+    const presets = [{ id: 'one', name: '单幅', text: '' }, { id: 'panels', name: '分镜', text: rule }];
+    const f = fixture(t, { rulesJson: JSON.stringify(presets), rulesId: 'one' });
+    f.fire('#sdg-rules-p', 'panels');
+    for (const api of ['openai', 'vertex']) {
+        f.fire('#sdg-ext-api', api);
+        for (const layers of [null, { prev: {}, locks: {} }]) {
+            const current = rule + api + (layers ? '分层' : '整段');
+            f.fire('#sdg-rules', current, 'input');
+            await f.debug.callSubAI('列车进站', '', layers);
+            const user = f.calls.at(-1).body.messages[1];
+            assert.equal(user.role, 'user');
+            assert.ok(user.content.includes('【提取规则】\n' + current + '\n\n【正文内容】\n列车进站'));
+            assert.equal(JSON.parse(f.settings.rulesJson)[1].text, current);
+        }
+    }
+});

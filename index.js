@@ -1523,6 +1523,11 @@
                 });
                 if (fixed) { st[k] = JSON.stringify(list); log("已给 " + fixed + " 个撞号的预设换了新编号：", k); }
             });
+            /* 旧配置可能先保存了选中的预设编号，提取用的副本还没写入。 */
+            const rules = safeJson(st.rulesJson, []);
+            const selectedRule = Array.isArray(rules) && rules.find(p => p && p.id && p.id === st.rulesId);
+            if (selectedRule && typeof selectedRule.text === "string") st.extRules = selectedRule.text;
+
             /* 旧站点原先共用同一个代理开关，第一次补齐时沿用旧值。 */
             const genProfiles = safeJson(st.genProfilesJson, []);
             if (Array.isArray(genProfiles)) {
@@ -1944,19 +1949,20 @@
         const P = PRESETS[kind];
         for (const f in P.fields) save(P.fields[f], String(p[f] == null ? "" : p[f]));
     }
-    function savePresetField(kind, field, val) {
+    function savePresetField(kind, field, val, debounce) {
         const P = PRESETS[kind];
-        if (P.fields[field]) save(P.fields[field], val);
         const list = getPresets(kind), cur = activePreset(kind);
+        if (P.fields[field]) cfg()[P.fields[field]] = val;
         for (const p of list) if (p.id === cur.id) p[field] = val;
-        saveCritical(P.jsonKey, JSON.stringify(list));
+        const persist = debounce ? save : saveCritical;
+        persist(P.jsonKey, JSON.stringify(list));
     }
     function switchPreset(kind, id) {
         const P = PRESETS[kind];
         for (const p of getPresets(kind)) {
             if (p.id !== id) continue;
-            saveCritical(P.idKey, id);
             applyPreset(kind, p);
+            saveCritical(P.idKey, id);
             refreshPresetUI(kind);
             setStatus("已切到" + P.label + "「" + (p.name || "未命名") + "」", C_OK);
             return;
@@ -2436,6 +2442,9 @@
             if (sel) sel.addEventListener("change", function (e) { switchPreset(kind, e.target.value); });
             for (const f in P.inputs) {
                 const el = q(P.inputs[f]);
+                if (el && kind === "rules") {
+                    el.addEventListener("input", function () { savePresetField(kind, f, el.value, true); });
+                }
                 if (el) el.addEventListener("change", function (e) {
                     let v = e.target.value;
                     if (kind === "style" && !String(v).trim()) { v = STYLE_DEFAULT; e.target.value = v; }

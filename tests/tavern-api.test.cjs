@@ -419,3 +419,18 @@ test('超时和打断：打断信号交给酒馆的接口；到点没回就报�
     stopped.debug.onStop();
     await assert.rejects(pending2, e => e.name === 'AbortError' && e.sdgUserAbort === true);
 });
+
+test('酒馆连接档案提取：放大编辑器里保存的多行规则随正文一起发送', async t => {
+    const f = fixture(t);
+    f.useTavern();
+    const rule = '按三格安排阅读顺序。\n第二格写手部特写。';
+    f.$('.sdg-grip[data-target="sdg-rules"]').click();
+    f.$('#sdg-editor .sdg-editor-ta').value = rule;
+    f.$('#sdg-editor .sdg-editor-save').click();
+    for (const layers of [null, { prev: {}, locks: {} }]) {
+        await f.debug.callSubAI('列车进站', '', layers);
+        const user = f.svcCalls.at(-1).prompt[1];
+        assert.equal(user.role, 'user');
+        assert.ok(user.content.includes('【提取规则】\n' + rule + '\n\n【正文内容】\n列车进站'));
+    }
+});
