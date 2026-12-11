@@ -1,6 +1,6 @@
 /*
  * 顶栏开关回归（v1.8.21）
- *  · 顶栏右侧：🌙 日夜图标 · 🎨 悬浮球图标按钮（点一下开/关，关了变暗）· 插件圆形滑块 · ✕ 关闭
+ *  · 顶栏右侧：日夜图标 · 猫爪悬浮球按钮（点一下开/关，关了变暗）· 插件圆形滑块 · ✕ 关闭
  *  · 点击切换、立即落盘；与面板里的勾选框（#sdg-enabled / #sdg-show-ball）互相同步
  */
 const assert = require('node:assert/strict');
@@ -40,14 +40,16 @@ test('顶栏插件开关（圆形滑块）：默认在开位，点一下变关�
     assert.equal(btn.checked, true);
 });
 
-test('顶栏悬浮球按钮（🎨）：点一下隐藏并变暗，再点恢复', t => {
+test('顶栏悬浮球按钮（猫爪）：点一下隐藏并变暗，再点恢复', t => {
     const f = fixture(t, { showBall: true });
     const d = f.w.document;
     const ball = d.querySelector('#sdg-ball');
     const btn = d.querySelector('#sdg-ball-toggle');
     assert.ok(ball, '悬浮球已创建');
     assert.ok(btn, '顶栏有悬浮球按钮');
-    assert.equal(btn.textContent, '🎨');
+    assert.equal(btn.querySelector('use').getAttribute('href'), '#sdg-g-paw');
+    assert.ok(d.querySelector('#sdg-g-paw path'), '悬浮球图标已注册');
+    assert.ok(btn.getAttribute('aria-label'), '图标按钮有可访问名称');
     assert.ok(!btn.classList.contains('sdg-ball-off'), '开着时图标正常');
     assert.notEqual(ball.style.display, 'none');
 
@@ -61,6 +63,24 @@ test('顶栏悬浮球按钮（🎨）：点一下隐藏并变暗，再点恢复'
     assert.equal(f.settings.showBall, true);
     assert.notEqual(ball.style.display, 'none', '悬浮球恢复显示');
     assert.ok(!btn.classList.contains('sdg-ball-off'), '图标恢复');
+});
+
+test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和预览', t => {
+    const { w } = fixture(t, { theme: 'night' });
+    const d = w.document;
+    const iconOf = selector => d.querySelector(selector + ' use').getAttribute('href');
+    assert.equal(iconOf('#sdg-ball'), '#sdg-g-cat');
+    assert.equal(iconOf('#sdgd-root .sdgd-brand'), '#sdg-g-cat');
+    for (const use of d.querySelectorAll('svg.sdg-glyph use')) {
+        const symbol = d.getElementById(use.getAttribute('href').slice(1));
+        assert.ok(symbol && symbol.querySelector('path'), use.outerHTML);
+    }
+    d.querySelector('#sdg-theme').click();
+    assert.equal(d.documentElement.dataset.sdgTheme, 'day');
+    assert.equal(iconOf('#sdg-theme'), '#sdg-g-sun');
+    d.querySelector('#sdg-theme').click();
+    assert.equal(d.documentElement.dataset.sdgTheme, 'night');
+    assert.equal(iconOf('#sdg-theme'), '#sdg-g-moon');
 });
 
 test('顶栏开关与面板勾选框双向同步（两处都保留）', t => {

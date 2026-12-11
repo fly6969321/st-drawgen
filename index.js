@@ -1,5 +1,5 @@
 /*
- *  生图工坊 · DrawGen v1.8.41（「酒馆 API」面板去掉多余的说明文字）
+ *  生图工坊 · DrawGen v1.8.42（猫咪画室界面）
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -7,7 +7,7 @@
  *
  *  · 楼层正文里每一个 image###…### 标记原位换成图片，一楼几个标记几张图；
  *    没图的标记显示「生成图片」按钮，出图后是折叠条，重画保留历史可翻页
- *  · 面板两个页签卡片「🎨 生图」「📝 提取」；日版 / 夜版主题；酒馆扩展抽屉里有入口块
+ *  · 面板两个页签卡片「生图」「提取」；日版 / 夜版主题；酒馆扩展抽屉里有入口块
  *  · 生图 / 提取各自多站点（首次安装内置常用中转站档案）；画风 / 提取规则 / 角色锚点各自多套预设
  *  · 分层提取：镜头/环境/氛围/人物/服装/动作（六层），各一框一锁，可只重摇一层，环境/氛围/服装跨楼沿用
  *  · v1.7.0 与 Tavo 生图工坊 v1.18.16 对齐：
@@ -157,7 +157,7 @@
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const VERSION = "1.8.41";
+    const VERSION = "1.8.42";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -172,7 +172,6 @@
     /* —— 分层提取 —— */
     const LAYERS = ["camera", "env", "mood", "chars", "outfit", "pose"];
     const LAYER_LABEL = { camera: "镜头", env: "环境", mood: "氛围", chars: "人物", outfit: "服装", pose: "动作" };
-    const LAYER_ICON = { camera: "📷", env: "🌆", mood: "🎞️", chars: "🧍", outfit: "👗", pose: "🤝" };
     const LAYER_PH = { camera: "{Camera}", env: "{Env}", mood: "{Mood}", chars: "{Chars}", outfit: "{Outfit}", pose: "{Pose}" };
     const LAYER_INHERIT = { env: true, mood: true, outfit: true };   // 副AI回 NO_CHANGE 时沿用上一楼的层
     const NOCHANGE = "NO_CHANGE";
@@ -2423,9 +2422,9 @@
         const P = PRESETS[kind], id = P.selId.slice(1);
         return field(title, '<div class="sdg-siterow">' +
             '<select id="' + id + '"></select>' +
-            '<button type="button" class="sdg-minibtn sdg-p-add" data-k="' + kind + '" title="新建">＋</button>' +
-            '<button type="button" class="sdg-minibtn sdg-p-ren" data-k="' + kind + '" title="改名">✎</button>' +
-            '<button type="button" class="sdg-minibtn sdg-p-del" data-k="' + kind + '" title="删除">🗑</button>' +
+            '<button type="button" class="sdg-minibtn sdg-p-add" data-k="' + kind + '" title="新建">' + glyph("plus") + '</button>' +
+            '<button type="button" class="sdg-minibtn sdg-p-ren" data-k="' + kind + '" title="改名">' + glyph("edit") + '</button>' +
+            '<button type="button" class="sdg-minibtn sdg-p-del" data-k="' + kind + '" title="删除">' + glyph("trash") + '</button>' +
             (extraBtns || "") +
         '</div>');
     }
@@ -3349,7 +3348,7 @@
     }
 
     /* ============================================================
-       楼层按钮：🎨 重注入 / 🖼 重新生图
+       楼层按钮：重注入 / 重新生图
        ============================================================ */
     const MES_BTN_REINJECT = "sdg-mes-reinject";
     const MES_BTN_REGEN = "sdg-mes-regen";
@@ -3372,10 +3371,10 @@
                 else if (bar) bar.insertAdjacentHTML("afterbegin", html);
             };
             const want = !!(msg && !msg.is_user && injectRecord(msg));
-            if (want && !hasR) put('<div title="生图工坊：按当前模板重新注入这层" class="mes_button ' + MES_BTN_REINJECT + ' fa-solid fa-palette interactable" tabindex="0"></div>');
+            if (want && !hasR) put('<div title="生图工坊：按当前模板重新注入这层" class="mes_button ' + MES_BTN_REINJECT + ' interactable" tabindex="0">' + glyph("inject") + '</div>');
             else if (!want && hasR) { try { hasR.remove(); } catch (e) {} }
             const wantG = !!(msg && !msg.is_user && (hasAnyImage(msg) || mayHaveMarkers(msg.mes)));
-            if (wantG && !hasG) put('<div title="生图工坊：这层的标记全部重新生图" class="mes_button ' + MES_BTN_REGEN + ' fa-solid fa-image interactable" tabindex="0"></div>');
+            if (wantG && !hasG) put('<div title="生图工坊：这层的标记全部重新生图" class="mes_button ' + MES_BTN_REGEN + ' interactable" tabindex="0">' + glyph("gen") + '</div>');
             else if (!wantG && hasG) { try { hasG.remove(); } catch (e) {} }
         });
         return 0;
@@ -4865,7 +4864,7 @@
         box.setAttribute("aria-label", "生成图片预览");
         box.setAttribute("aria-modal", "true");
         box.setAttribute("role", "dialog");
-        box.innerHTML = '<button type="button" class="sdg-preview-close" aria-label="关闭图片预览" title="关闭（Esc）" autofocus>×</button>' +
+        box.innerHTML = '<button type="button" class="sdg-preview-close" aria-label="关闭图片预览" title="关闭（Esc）" autofocus>' + glyph("close") + '</button>' +
             '<div class="sdg-preview-viewport"><div class="sdg-preview-canvas">' +
             '<img class="sdg-preview-image" alt="生成图片预览" draggable="false">' +
             '<p class="sdg-preview-error" role="status" hidden>图片加载失败，请关闭后重试；远程图片链接可能已过期。</p></div></div>';
@@ -5047,17 +5046,17 @@
             return;
         }
         if (state !== "img") {
-            body.innerHTML = '<button type="button" class="sdg-genbtn">生成图片</button>';
+            body.innerHTML = '<button type="button" class="sdg-genbtn">' + glyph("gen") + '生成图片</button>';
             return;
         }
         const barHTML =
             '<div class="sdg-bar' + (open ? "" : " closed") + '">' +
-                '<span class="sdg-bar-l"><span class="sdg-bar-ico">📷</span><span class="sdg-bar-txt">点击查看图片</span></span>' +
+                '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + glyph("gen") + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
                 '<span class="sdg-bar-r">' +
                     (total > 1
-                        ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张">‹</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张">›</button></span>'
+                        ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张">' + glyph("left") + '</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张">' + glyph("right") + '</button></span>'
                         : '') +
-                    '<button type="button" class="sdg-slot-regen" title="重新生成一张（旧图保留可翻看）">↻ 重画</button>' +
+                    '<button type="button" class="sdg-slot-regen" title="重新生成一张（旧图保留可翻看）">' + glyph("reroll") + '重画</button>' +
                 '</span>' +
             '</div>';
         /* 原位更新：已渲染过的槽只换折叠条和 src，不重建 <img>。
@@ -5929,13 +5928,84 @@
     /* ============================================================
        界面：悬浮球
        ============================================================ */
+    /* 工坊图标在本页共用一套 SVG 符号，按钮只引用图形，文字和可访问名称留在控件上。 */
+    const STUDIO_PATHS = {
+        gen: "M5 5h14a1 1 0 0 1 1 1v12H4V6a1 1 0 0 1 1-1ZM4 15l5-5 4 4 2-2 5 5M8 21h8M12 18v3M15.5 8.5h.1",
+        ext: "m14 5 5 5M6 15l8-8 3 3-8 8-4 1 1-4Zm8-10 2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2M3 21h7",
+        style: "M20.5 12c0 1.8-1.4 2.5-3.3 2.2-2.5-.5-4.1.8-3.2 2.7 1.2 2.6-.2 4-2.6 3.7A8.8 8.8 0 1 1 20.5 12ZM7.4 10h.1M10.5 7.1h.1M15.2 7.5h.1M17.7 10.7h.1",
+        layers: "m3 8 9-5 9 5-9 5-9-5Zm1 5 8 4.5 8-4.5M4 17l8 4.5 8-4.5",
+        common: "M3.5 4h7v7h-7zM14 4h6.5v7H14zM9 14h7v6.5H9z",
+        cardbind: "m9 15 6-6M8.3 11.3 5.5 14a3.3 3.3 0 0 0 4.6 4.7l3-2.8M10.9 8.1l3-2.8a3.3 3.3 0 0 1 4.6 4.7l-2.8 2.7",
+        site: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4",
+        sys: "M5 4h14a1 1 0 0 1 1 1v11H9l-5 4V5a1 1 0 0 1 1-1Zm3 5h8m-8 3h5",
+        rules: "M6 3h12a1 1 0 0 1 1 1v16H6zM9 8h7m-7 4h7m-7 4h4",
+        anchors: "M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM4 20a8 7 0 0 1 16 0ZM6 3H3v3m18 0V3h-3",
+        template: "M8 4H5v5l-2 3 2 3v5h3M16 4h3v5l2 3-2 3v5h-3m-6-8h4",
+        misc: "M4 7h7m5 0h4M4 17h3m5 0h8M11 4h5v6h-5zM7 14h5v6H7z",
+        camera: "M3 7h5l2-3h4l2 3h5v13H3zM8.5 13a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Z",
+        env: "m2 19 7-11 4 6 3-5 6 10H2ZM16 5h.1",
+        mood: "m6 3 1.4 4.4L12 9l-4.6 1.5L6 15l-1.4-4.5L1 9l3.6-1.6L6 3Zm11 7 1.4 3.7L22 15l-3.6 1.3L17 20l-1.2-3.7L12 15l3.8-1.3L17 10Z",
+        outfit: "m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0Z",
+        pose: "M14 4a1.8 1.8 0 1 0 3.6 0A1.8 1.8 0 1 0 14 4Zm-1 4-4 6 5 2 1 5M4 19l5-5m-5-4 5-1 3-2 4 4 4 1",
+        model: "m3 7 9-4 9 4-9 5-9-5Zm0 0v10l9 4 9-4V7m-9 5v9",
+        sun: "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+        moon: "M20 15.3a8.8 8.8 0 0 1-11.3-12A9 9 0 1 0 20 15.3Z",
+        paw: "M7 14c2-1 2.6-4.3 5-4.3s3 3.3 5 4.3c3.3 2.4 1.2 6.4-2.2 5.5-2.4-.8-3.2-.8-5.6 0C5.8 20.4 3.7 16.4 7 14ZM4 9a1.4 2 0 1 0 2.8 0A1.4 2 0 1 0 4 9Zm5-4a1.3 2 0 1 0 2.6 0A1.3 2 0 1 0 9 5Zm5 .5a1.3 2 0 1 0 2.6 0 1.3 2 0 1 0-2.6 0Zm4 4a1.3 1.8 0 1 0 2.6 0 1.3 1.8 0 1 0-2.6 0Z",
+        plus: "M12 5v14M5 12h14", close: "m6 6 12 12M18 6 6 18", check: "m4 12 5 5L20 6",
+        edit: "m4 16 12-12 4 4L8 20l-5 1 1-5ZM13 7l4 4",
+        trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14m-8 4v6m4-6v6",
+        import: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
+        export: "M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4",
+        inject: "M4 5h6v4H4zM3 14h7v6H3zm10 3h8V7h-7m3-3-3 3 3 3",
+        stop: "M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z",
+        reroll: "M20 4v6h-6m6-1a8 8 0 1 0 .2 6",
+        expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
+        left: "m14 6-6 6 6 6", right: "m10 6 6 6-6 6",
+        test: "m3 13 4 0 3-7 4 13 3-7h4"
+    };
+    const STUDIO_CAT = '<g stroke="#453d36" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">' +
+        '<path fill="#fff2cf" d="M9 27 11 9q1-3 4 0l9 9q6-2 11 0l11-9q3-2 3 2l1 19q5 7 3 13-3 12-22 13Q11 56 7 44q-3-9 2-17Z"/>' +
+        '<path fill="#daaa85" stroke="none" d="m12 23 2-11 8 8-5 3Zm29 0 6-10 1 14q-3 8-9 7-8-2-5-9 2-4 7-2Z"/>' +
+        '<path fill="#adc8b8" d="M11 20q1-7 8-10 5-2 10 0 6 1 8 6 0 2-4 3l-18 5q-5 1-4-4Z"/>' +
+        '<path fill="none" d="m22 9 1-4 4 1M17 33q2-4 5 0m12 0q2-4 5 0m-13 3 2.5 2 2-2Zm2.5 2q-1 5-5 2m5-2q2 5 5 1M14 37l-6-1m6 5-7 1m34-5 7-2"/>' +
+        '<path stroke="#da9a90" d="m17 37 2 1m17-1 2-1"/>' +
+        '<path fill="#dda286" d="m36 49 16-24 4 3-17 24-5 3Z"/><path fill="#e8cc9e" d="m49 29 4-6 4 3-4 6Z"/>' +
+        '<path fill="#788f9e" d="M52 24q0-5 4-7 4-2 4-5 3 9-3 14Z"/></g>';
+    const STUDIO_DESK = '<g stroke-linecap="round" stroke-linejoin="round" stroke="#27322c" stroke-width="1.6">' +
+        '<g transform="rotate(-8 31 23)"><path fill="#e8d7b4" d="M8 7h37v30H8z"/><path fill="#9ebbae" d="M12 11h29v19H12z"/>' +
+        '<path fill="#698b78" d="m13 29 9-10 6 6 4-4 8 8Z"/><circle cx="34" cy="16" r="2.6" fill="#edcc96" stroke="none"/>' +
+        '<path fill="#bdadbe" d="m19 5 13 1-1 5-13-1Z"/></g>' +
+        '<path fill="#e1b29d" d="m58 26-6-16 1-5 4 3 6 17Z"/><path fill="#d6c7dc" d="m63 26 4-21 3 1-3 21Z"/>' +
+        '<path fill="#cdb48c" d="m68 25 7-13 3 1-7 14Z"/><path fill="#b6cbbb" d="m53 23 21-2-2 16-14 1Z"/>' +
+        '<path fill="none" stroke="#59826b" d="m59 27 1.5 6m5-7-.5 6"/><path fill="none" stroke="#9eb7a0" d="M8 41h65m7-23 3-1m-4-3 1-2"/></g>';
+    function installStudioIcons() {
+        if (document.getElementById("sdg-studio-symbols")) return;
+        const sprite = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        sprite.id = "sdg-studio-symbols";
+        sprite.setAttribute("width", "0");
+        sprite.setAttribute("height", "0");
+        sprite.setAttribute("aria-hidden", "true");
+        sprite.setAttribute("focusable", "false");
+        sprite.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
+        sprite.innerHTML = '<defs><symbol id="sdg-g-cat" viewBox="0 0 64 64">' + STUDIO_CAT + '</symbol>' +
+            '<symbol id="sdg-g-desk" viewBox="0 0 86 46">' + STUDIO_DESK + '</symbol>' +
+            Object.entries(STUDIO_PATHS).map(function ([name, path]) {
+                return '<symbol id="sdg-g-' + name + '" viewBox="0 0 24 24"><path d="' + path + '"/></symbol>';
+            }).join("") + '</defs>';
+        document.body.appendChild(sprite);
+    }
+    function glyph(name) {
+        return '<svg class="sdg-glyph" aria-hidden="true" focusable="false" width="16" height="16"><use href="#sdg-g-' + name + '"/></svg>';
+    }
+    function brandMark() { return '<span class="sdg-brand-mark">' + glyph("cat") + '</span>'; }
+
     function createBall() {
         let ball = q("#sdg-ball");
         if (ball) return ball;
         ball = document.createElement("div");
         ball.id = "sdg-ball";
         ball.title = "生图工坊";
-        ball.textContent = "🎨";
+        ball.innerHTML = brandMark();
         document.body.appendChild(ball);
 
         const c = cfg();
@@ -5997,12 +6067,17 @@
        ============================================================ */
     function applyTheme() {
         const t = cfg().theme === "day" ? "day" : "night";
+        document.documentElement.setAttribute("data-sdg-theme", t);
         const panel = q("#sdg-panel");
         if (panel) panel.setAttribute("data-theme", t);
         const ball = q("#sdg-ball");
         if (ball) ball.setAttribute("data-theme", t);
         const btn = q("#sdg-theme");
-        if (btn) { btn.textContent = t === "day" ? "🌞" : "🌙"; btn.title = t === "day" ? "日版（点击切夜版）" : "夜版（点击切日版）"; }
+        if (btn) {
+            btn.innerHTML = glyph(t === "day" ? "sun" : "moon");
+            btn.title = t === "day" ? "日版（点击切夜版）" : "夜版（点击切日版）";
+            btn.setAttribute("aria-label", btn.title);
+        }
         const sel = q("#sdgd-theme");
         if (sel && sel.value !== t) sel.value = t;
     }
@@ -6018,6 +6093,7 @@
         const tb = q("#sdg-ball-toggle");
         if (tb) {
             tb.classList.toggle("sdg-ball-off", !ball);
+            tb.setAttribute("aria-pressed", String(ball));
             tb.title = ball ? "悬浮球：显示中（点击隐藏）" : "悬浮球：已隐藏（点击显示）";
         }
         const ts = q("#sdg-show-ball"); if (ts) ts.checked = ball;
@@ -6029,8 +6105,8 @@
     function chk(id, key, label) {
         return '<label class="sdg-chk"><input type="checkbox" id="' + id + '"' + (cfg()[key] ? " checked" : "") + '><span>' + label + '</span></label>';
     }
-    function field(label, inner) {
-        return '<div class="sdg-field"><label>' + label + '</label>' + inner + '</div>';
+    function field(label, inner, icon) {
+        return '<div class="sdg-field"><label>' + (icon ? glyph(icon) : "") + label + '</label>' + inner + '</div>';
     }
     function textInput(id, key, ph, type) {
         return '<input id="' + id + '" type="' + (type || "text") + '" value="' + esc(cfg()[key]) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + '>';
@@ -6039,13 +6115,12 @@
         return '<textarea id="' + id + '" rows="' + (rows || 2) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + '>' + esc(cfg()[key]) + '</textarea>';
     }
     /* 带“放大编辑”的多行字段：不打开时就是原来的小文本框，点右下角对角图标在大面板里编辑 */
-    const SDG_GRIP_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4H4v5"/><path d="M15 4h5v5"/><path d="M9 20H4v-5"/><path d="M15 20h5v-5"/></svg>';
     function bigField(id, key, rows, ph, label) {
         return '<div class="sdg-field sdg-bigfield">' +
             '<label>' + label + '</label>' +
             '<div class="sdg-bigwrap">' +
                 textArea(id, key, rows, ph) +
-                '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) + '" title="在大面板里编辑" tabindex="-1">' + SDG_GRIP_SVG + '</button>' +
+                '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) + '" title="在大面板里编辑">' + glyph("expand") + '</button>' +
             '</div>' +
         '</div>';
     }
@@ -6073,13 +6148,13 @@
             mask.id = "sdg-editor";
             mask.innerHTML =
                 '<div class="sdg-editor-card">' +
-                    '<div class="sdg-editor-head"><span class="sdg-editor-title"></span>' +
-                        '<button type="button" class="sdg-editor-x" title="关闭（Esc）">✕</button></div>' +
+                    '<div class="sdg-editor-head"><span class="sdg-editor-label">' + glyph("edit") + '<span class="sdg-editor-title"></span></span>' +
+                        '<button type="button" class="sdg-editor-x" title="关闭（Esc）" aria-label="关闭编辑器">' + glyph("close") + '</button></div>' +
                     '<textarea class="sdg-editor-ta" spellcheck="false"></textarea>' +
                     '<div class="sdg-editor-foot"><span class="sdg-editor-hint">Ctrl+Enter 保存 · Esc 取消</span>' +
                         '<span class="sdg-editor-btns">' +
                             '<button type="button" class="sdg-editor-cancel">取消</button>' +
-                            '<button type="button" class="sdg-editor-save">保存</button>' +
+                            '<button type="button" class="sdg-editor-save">' + glyph("check") + '保存</button>' +
                         '</span></div>' +
                 '</div>';
             document.body.appendChild(mask);
@@ -6141,9 +6216,9 @@
         return LAYERS.map(function (l) {
             return '<div class="sdg-layer" data-layer="' + l + '">' +
                 '<div class="sdg-layer-h">' +
-                    '<span class="sdg-layer-name">' + LAYER_ICON[l] + ' ' + LAYER_LABEL[l] + '</span>' +
+                    '<span class="sdg-layer-name">' + glyph(l === "chars" ? "anchors" : l) + LAYER_LABEL[l] + '</span>' +
                     '<label class="sdg-lock" title="锁住：下次提取原样沿用"><input type="checkbox" class="sdg-lock-chk" data-layer="' + l + '"' + (locks[l] ? " checked" : "") + '><span>锁</span></label>' +
-                    '<button type="button" class="sdg-reroll" data-layer="' + l + '" title="只重摇这一层">↻</button>' +
+                    '<button type="button" class="sdg-reroll" data-layer="' + l + '" title="只重摇这一层">' + glyph("reroll") + '</button>' +
                 '</div>' +
                 '<textarea id="sdg-layer-' + l + '" class="sdg-layer-box" rows="2"></textarea>' +
             '</div>';
@@ -6155,26 +6230,26 @@
         const pre = kind === "gen" ? "sdg-gen" : "sdg-ext";
         return field("站点", '<div class="sdg-siterow">' +
             '<select id="' + pre + '-site"></select>' +
-            '<button type="button" id="' + pre + '-site-add" class="sdg-minibtn" title="新建站点">＋</button>' +
-            '<button type="button" id="' + pre + '-site-ren" class="sdg-minibtn" title="改名">✎</button>' +
-            '<button type="button" id="' + pre + '-site-del" class="sdg-minibtn" title="删除">🗑</button>' +
-        '</div>');
+            '<button type="button" id="' + pre + '-site-add" class="sdg-minibtn" title="新建站点">' + glyph("plus") + '</button>' +
+            '<button type="button" id="' + pre + '-site-ren" class="sdg-minibtn" title="改名">' + glyph("edit") + '</button>' +
+            '<button type="button" id="' + pre + '-site-del" class="sdg-minibtn" title="删除">' + glyph("trash") + '</button>' +
+        '</div>', "site");
     }
     /* 模型行：下拉选（拉取后有列表）+ ✎ 切手动输入 */
     function modelRowHTML(kind) {
         const pre = kind === "gen" ? "sdg-gen" : "sdg-ext";
         return field("模型", '<div class="sdg-modelrow">' +
             '<select id="' + pre + '-model-sel"></select>' +
-            '<button type="button" id="' + pre + '-model-edit" class="sdg-minibtn" title="手动输入">✎</button>' +
+            '<button type="button" id="' + pre + '-model-edit" class="sdg-minibtn" title="手动输入">' + glyph("edit") + '</button>' +
         '</div>' +
-        '<input id="' + pre + '-model" type="text" class="sdg-model-input" placeholder="手动填模型名" value="' + esc(curModel(kind)) + '">') +
-        '<div class="sdg-btns"><button type="button" id="' + pre + '-fetch-models">拉取模型</button><button type="button" id="' + pre + '-test">' + (kind === "gen" ? "测试生图" : "测试连接") + '</button></div>';
+        '<input id="' + pre + '-model" type="text" class="sdg-model-input" placeholder="手动填模型名" value="' + esc(curModel(kind)) + '">', "model") +
+        '<div class="sdg-btns"><button type="button" id="' + pre + '-fetch-models">' + glyph("model") + '拉取模型</button><button type="button" id="' + pre + '-test">' + glyph("test") + (kind === "gen" ? "测试生图" : "测试连接") + '</button></div>';
     }
 
     /* 提取页分区：点标题收起 / 展开，开合状态记住 */
     function foldHTML(id, title, inner) {
         const open = !!(cfg().foldsOpen && cfg().foldsOpen[id]);
-        return '<details class="sdg-fold" data-fold="' + id + '"' + (open ? " open" : "") + '><summary>' + title + '</summary><div class="sdg-fold-body">' + inner + '</div></details>';
+        return '<details class="sdg-fold" data-fold="' + id + '"' + (open ? " open" : "") + '><summary><span class="sdg-fold-label"><span class="sdg-fold-icon">' + glyph(id) + '</span>' + title + '</span></summary><div class="sdg-fold-body">' + inner + '</div></details>';
     }
     function bindFolds() {
         qa("#sdg-panel details.sdg-fold").forEach(function (d) {
@@ -6195,23 +6270,24 @@
         const sysOpts = sysList.map(p => '<option value="' + esc(p.id) + '"' + (p.id === cfg().extActiveSystemPrompt ? " selected" : "") + '>' + esc(p.name) + '</option>').join("");
         return '' +
         '<div id="sdg-panel-head">' +
-            '<span class="sdg-title">🎨 生图工坊 <small>v' + VERSION + '</small></span>' +
+            '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">生图工坊<small>DrawGen · v' + VERSION + '</small></span></span>' +
+            '<span class="sdg-desk-art" aria-hidden="true">' + glyph("desk") + '</span>' +
             '<span class="sdg-head-r">' +
-                '<button type="button" id="sdg-theme" class="sdg-iconbtn">🌙</button>' +
-                '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）">🎨</button>' +
+                '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
+                '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + glyph("paw") + '</button>' +
                 '<input type="checkbox" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + ' title="插件总开关（开启 / 关闭）">' +
-                '<button type="button" id="sdg-panel-close" class="sdg-iconbtn">✕</button>' +
+                '<button type="button" id="sdg-panel-close" class="sdg-iconbtn" aria-label="关闭面板" title="关闭面板">' + glyph("close") + '</button>' +
             '</span>' +
         '</div>' +
         '<div id="sdg-panel-body">' +
 
             /* 状态条常驻，切页签也看得见 */
-            '<div id="sdg-status">就绪</div>' +
+            '<div id="sdg-status" role="status">就绪</div>' +
 
             /* —— 两个页签卡片：点哪个展开哪个 —— */
             '<div class="sdg-tabs">' +
-                '<button type="button" class="sdg-tab" data-tab="gen">🎨 生图</button>' +
-                '<button type="button" class="sdg-tab" data-tab="ext">📝 提取</button>' +
+                '<button type="button" class="sdg-tab" data-tab="gen"><span class="sdg-tab-art">' + glyph("gen") + '</span><span>生图</span></button>' +
+                '<button type="button" class="sdg-tab" data-tab="ext"><span class="sdg-tab-art">' + glyph("ext") + '</span><span>提取</span></button>' +
             '</div>' +
             '<div class="sdg-panes">' +
 
@@ -6241,7 +6317,7 @@
                         '<option value="url"' + (cfg().genResponseFormat === "url" ? " selected" : "") + '>url（图片链接）</option>' +
                     '</select><div class="sdg-hint">用于 images/generations；站点只支持 url 时请选择 url，随站点档案保存</div>') +
 
-                    '<h5>自动化</h5>' +
+                    '<h5>' + glyph("misc") + '自动化</h5>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
                     chk("sdg-auto-inject", "autoInject", "提取后自动注入") +
                     chk("sdg-auto-generate", "autoGenerate", "注入后自动生图") +
@@ -6255,7 +6331,7 @@
                     '</div>' +
                     '<div class="sdg-hint">生图超时或点「停止」不会补发。保留张数：只留最新的 N 张本地图片，超出的旧图连文件一起删；0 = 不清理。</div>' +
 
-                    '<h5>插件</h5>' +
+                    '<h5>' + glyph("paw") + '插件</h5>' +
                     chk("sdg-enabled", "enabled", "启用生图工坊") +
                     chk("sdg-show-ball", "showBall", "显示悬浮球") +
                     chk("sdg-gen-retry", "genRetryOnce", "失败后自动重试一次") +
@@ -6267,10 +6343,10 @@
                     '<div class="sdg-work">' +
                         '<textarea id="sdg-preview" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>' +
                         '<div class="sdg-btns sdg-main-btns">' +
-                            '<button type="button" id="sdg-btn-extract" class="sdg-primary">提取</button>' +
-                            '<button type="button" id="sdg-btn-inject">注入</button>' +
-                            '<button type="button" id="sdg-btn-generate" class="sdg-primary">生图</button>' +
-                            '<button type="button" id="sdg-btn-stop" class="sdg-danger">停止</button>' +
+                            '<button type="button" id="sdg-btn-extract" class="sdg-primary">' + glyph("ext") + '提取</button>' +
+                            '<button type="button" id="sdg-btn-inject">' + glyph("inject") + '注入</button>' +
+                            '<button type="button" id="sdg-btn-generate" class="sdg-primary">' + glyph("gen") + '生图</button>' +
+                            '<button type="button" id="sdg-btn-stop" class="sdg-danger">' + glyph("stop") + '停止</button>' +
                         '</div>' +
                         foldHTML("layers", "分层提取",
                             '<label class="sdg-chk sdg-layered-bar" id="sdg-layered-bar"><span class="sdg-layered-txt">分层提取</span><input type="checkbox" id="sdg-layered"' + (cfg().layered ? " checked" : "") + '></label>' +
@@ -6283,30 +6359,30 @@
                     '</div>' +
 
                     /* —— 各功能分区：点标题收起 / 展开 —— */
-                    foldHTML("style", "🎨 画风",
+                    foldHTML("style", "画风",
                     field("分组", '<select id="sdg-style-group-filter"></select>') +
                     presetRowHTML("style", "画风预设",
-                        '<button type="button" id="sdg-style-import" class="sdg-minibtn" title="导入 JSON（画风 / 预设 / 锚点规则）">⬆</button>' +
-                        '<button type="button" id="sdg-style-export" class="sdg-minibtn" title="导出画风、公共块与锚点规则 JSON">⬇</button>' +
+                        '<button type="button" id="sdg-style-import" class="sdg-minibtn" title="导入 JSON（画风 / 预设 / 锚点规则）">' + glyph("import") + '</button>' +
+                        '<button type="button" id="sdg-style-export" class="sdg-minibtn" title="导出画风、公共块与锚点规则 JSON">' + glyph("export") + '</button>' +
                         '<input type="file" id="sdg-style-file" accept=".json,application/json">') +
                     field("所属分组", '<select id="sdg-style-group"></select>') +
                     field("挂公共块", '<select id="sdg-style-common"></select>') +
                     bigField("sdg-gen-style", "genStyle", 6, STYLE_DEFAULT, "画风") +
-                    '<div class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。⬆ 导入、⬇ 导出，不含角色锚点、API 与密钥。</div>') +
-                    foldHTML("common", "🧩 公共块",
+                    '<div class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。可导入或导出 JSON，不含角色锚点、API 与密钥。</div>') +
+                    foldHTML("common", "公共块",
                         field("公共块", '<div class="sdg-siterow">' +
                             '<select id="sdg-common"></select>' +
-                            '<button type="button" id="sdg-common-add" class="sdg-minibtn" title="新建">＋</button>' +
-                            '<button type="button" id="sdg-common-ren" class="sdg-minibtn" title="改名">✎</button>' +
-                            '<button type="button" id="sdg-common-del" class="sdg-minibtn" title="删除">🗑</button>' +
+                            '<button type="button" id="sdg-common-add" class="sdg-minibtn" title="新建">' + glyph("plus") + '</button>' +
+                            '<button type="button" id="sdg-common-ren" class="sdg-minibtn" title="改名">' + glyph("edit") + '</button>' +
+                            '<button type="button" id="sdg-common-del" class="sdg-minibtn" title="删除">' + glyph("trash") + '</button>' +
                         '</div>') +
                         bigField("sdg-common-text", "", 5, "人物族裔 / 年龄、解剖与手、无文字水印、收尾句……", "内容") +
                         '<div class="sdg-hint">各画风共用，拼在画风后面；画风里写 {Common} 就放在那里。</div>') +
-                    foldHTML("cardbind", "🔗 角色绑定",
+                    foldHTML("cardbind", "角色绑定",
                         '<div id="sdg-cardbind-info" class="sdg-hint"></div>' +
-                        '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
+                        '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">' + glyph("cardbind") + '绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
                         '<div class="sdg-hint">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>') +
-                    foldHTML("site", "🔌 提取站点",
+                    foldHTML("site", "提取站点",
                     siteRowHTML("ext") +
                     field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option><option value="tavern">酒馆 API（选酒馆里的连接档案）</option></select>') +
                     '<div id="sdg-ext-box-openai">' +
@@ -6325,14 +6401,14 @@
                         '<div class="sdg-hint" id="sdg-ext-tavern-info" style="display:none !important"></div>' +
                     '</div>' +
                     modelRowHTML("ext")) +
-                    foldHTML("sys", "💬 系统提示",
+                    foldHTML("sys", "系统提示",
                     field("系统提示", '<select id="sdg-sys-select">' + sysOpts + '</select>') +
                     '<textarea id="sdg-sys-value" rows="4"></textarea>' +
-                    '<div class="sdg-btns"><button type="button" id="sdg-sys-save">保存系统提示</button></div>') +
-                    foldHTML("rules", "📝 提取规则",
+                    '<div class="sdg-btns"><button type="button" id="sdg-sys-save">' + glyph("check") + '保存系统提示</button></div>') +
+                    foldHTML("rules", "提取规则",
                     presetRowHTML("rules", "提取规则预设") +
                     bigField("sdg-rules", "extRules", 3, "给副AI的额外要求，例：只写可见画面、不要心理活动、镜头别太远……", "提取规则")) +
-                    foldHTML("anchors", "🧍 角色锚点",
+                    foldHTML("anchors", "角色锚点",
                     presetRowHTML("anchors", "角色锚点预设") +
                     field("角色锚点", textArea("sdg-anchors", "extAnchors", 3, "角色名：外貌描述……")) +
                     '<details class="sdg-anchor-guide"><summary>锚点规则（所有角色锚点共用）</summary>' +
@@ -6340,15 +6416,15 @@
                         bigField("sdg-anchor-guide", "anchorUsageGuide", 5, "留空使用默认规则", "锚点规则") +
                         '<div class="sdg-hint">有角色锚点时随提取请求发送；修改自动保存，留空使用默认规则。</div>' +
                         '<div class="sdg-btns">' +
-                            '<button type="button" id="sdg-anchor-guide-reset">恢复默认</button>' +
-                            '<button type="button" id="sdg-anchor-guide-import" title="导入锚点规则或预设 JSON">导入 JSON</button>' +
-                            '<button type="button" id="sdg-anchor-guide-export">导出锚点规则</button>' +
+                            '<button type="button" id="sdg-anchor-guide-reset">' + glyph("reroll") + '恢复默认</button>' +
+                            '<button type="button" id="sdg-anchor-guide-import" title="导入锚点规则或预设 JSON">' + glyph("import") + '导入 JSON</button>' +
+                            '<button type="button" id="sdg-anchor-guide-export">' + glyph("export") + '导出锚点规则</button>' +
                         '</div>' +
                     '</details>') +
-                    foldHTML("template", "🏷️ 注入模板",
+                    foldHTML("template", "注入模板",
                     field("注入模板", textArea("sdg-template", "template", 2, DEFAULT_TEMPLATE)) +
                     '<div class="sdg-hint">默认 image###{Description}###　分层可用 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}</div>') +
-                    foldHTML("misc", "⚙️ 其他",
+                    foldHTML("misc", "其他",
                     chk("sdg-ext-proxy", "extProxy", "走酒馆后端代理") +
                     chk("sdg-retry", "retryOnce", "自动提取失败 10 秒后重试一次") +
                     field("超时（秒，0 = 不限）", textInput("sdg-timeout", "requestTimeout", "0", "number"))) +
@@ -6548,7 +6624,11 @@
 
     function setTab(t) {
         t = t === "ext" ? "ext" : "gen";
-        qa(".sdg-tab").forEach(function (b) { b.classList.toggle("on", b.getAttribute("data-tab") === t); });
+        qa(".sdg-tab").forEach(function (b) {
+            const active = b.getAttribute("data-tab") === t;
+            b.classList.toggle("on", active);
+            b.setAttribute("aria-pressed", String(active));
+        });
         qa(".sdg-pane").forEach(function (p) { p.classList.toggle("on", p.id === "sdg-pane-" + t); });
         if (cfg().tab !== t) save("tab", t);
     }
@@ -6873,14 +6953,14 @@
         '<div id="sdgd-root" class="extension_settings">' +
             '<div class="inline-drawer">' +
                 '<div class="inline-drawer-toggle inline-drawer-header">' +
-                    '<b>🎨 生图工坊 DrawGen</b>' +
-                    '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>' +
+                    '<b class="sdgd-brand">' + brandMark() + '生图工坊 <small>DrawGen</small></b>' +
+                    '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down">' + glyph("right") + '</div>' +
                 '</div>' +
                 '<div class="inline-drawer-content">' +
                     '<div class="sdgd-row">' +
-                        '<select id="sdgd-theme">' +
-                            '<option value="night"' + (c.theme !== "day" ? " selected" : "") + '>🌙 夜版</option>' +
-                            '<option value="day"' + (c.theme === "day" ? " selected" : "") + '>🌞 日版</option>' +
+                        '<select id="sdgd-theme" aria-label="画室主题">' +
+                            '<option value="night"' + (c.theme !== "day" ? " selected" : "") + '>夜间画室</option>' +
+                            '<option value="day"' + (c.theme === "day" ? " selected" : "") + '>日间画室</option>' +
                         '</select>' +
                     '</div>' +
                     '<small class="sdgd-note">v' + VERSION + ' · 点标题栏打开面板</small>' +
@@ -6995,6 +7075,7 @@
         if (initialized) return;
         try {
             loadSettings();
+            installStudioIcons();
             createBall();
             createPanel();
             installDrawer(0);
