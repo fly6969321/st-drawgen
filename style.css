@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.49 */
+/* 叽叽画室 · DrawGen v1.8.50 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -31,6 +31,14 @@
     font-family: "DrawGen Extended";
     src: url("./assets/studio-extended.woff2") format("woff2");
     font-weight: 400;
+    font-display: swap;
+}
+
+/* 标题只随扩展附带“叽叽画室”所用的中等字重字形。 */
+@font-face {
+    font-family: "DrawGen Title";
+    src: url("./assets/studio-title.woff2") format("woff2");
+    font-weight: 500;
     font-display: swap;
 }
 
@@ -165,7 +173,6 @@
     --sdg-option: #433f45 !important;
     --sdg-bg: #37343bd9 !important;
     --sdg-bg2: #655c605a !important;
-    --sdg-header-tint: #d6a5aa22 !important;
     --sdg-field: #403d444a !important;
     --sdg-btn: #b7acaa21 !important;
     --sdg-fg: #fff7f1 !important;
@@ -201,7 +208,6 @@
     --sdg-option: #fffaf2 !important;
     --sdg-bg: #fffcf5cf !important;
     --sdg-bg2: #fffffb85 !important;
-    --sdg-header-tint: #efbfc938 !important;
     --sdg-field: #fffffc79 !important;
     --sdg-btn: #f1e9e25f !important;
     --sdg-fg: #50413e !important;
@@ -290,8 +296,8 @@
     align-items: center !important;
     justify-content: space-between !important;
     gap: 6px !important;
-    padding: 5.5px 10px !important;
-    background: var(--sdg-header-tint) !important;
+    padding: 7px 10px !important;
+    background: var(--sdg-rose) !important;
     border-bottom: 1px solid var(--sdg-line) !important;
     cursor: move !important;
     touch-action: none !important;
@@ -306,7 +312,14 @@
     width: 30px !important; height: 30px !important;
     background: transparent !important; border: none !important;
 }
-.sdg-wordmark { gap: 7px !important; font-size: 15px !important; font-weight: 400 !important; line-height: 1.35 !important; letter-spacing: .025em !important; }
+.sdg-wordmark {
+    gap: 7px !important;
+    font-family: "DrawGen Title", var(--sdg-font) !important;
+    font-size: 15px !important;
+    font-weight: 500 !important;
+    line-height: 1.35 !important;
+    letter-spacing: .025em !important;
+}
 #sdg-panel-head small {
     font: 400 10px/1.2 var(--sdg-font) !important;
     color: var(--sdg-dim) !important; opacity: 1 !important; letter-spacing: .02em !important;
@@ -551,6 +564,12 @@
     border-bottom: 1px dashed var(--sdg-field-line) !important;
     padding-bottom: 11px !important;
     margin-bottom: 10px !important;
+}
+.sdg-connections .sdg-btns button {
+    font-weight: 400 !important;
+    background: var(--sdg-rose) !important;
+    color: var(--sdg-rose-ink) !important;
+    border-color: var(--sdg-blush) !important;
 }
 .sdg-connections .sdg-field {
     display: grid !important; grid-template-columns: 62px minmax(0, 1fr) !important;
@@ -1161,7 +1180,6 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     #sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, #sdgd-root, #sdg-image-preview {
         --sdg-bg: #37343be8 !important;
         --sdg-bg2: #655c6078 !important;
-        --sdg-header-tint: #d6a5aa32 !important;
         --sdg-field: #403d446b !important;
         --sdg-btn: #b7acaa32 !important;
         --sdg-line: #f3ded338 !important;
@@ -1175,7 +1193,6 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     :where(html[data-sdg-theme="day"]) :is(.sdg-slot, #sdgd-root, #sdg-image-preview) {
         --sdg-bg: #fcf7efeb !important;
         --sdg-bg2: #fffdf8bb !important;
-        --sdg-header-tint: #efbfc94d !important;
         --sdg-field: #fffffc9e !important;
         --sdg-btn: #f1e9e28c !important;
         --sdg-line: #aa908346 !important;
