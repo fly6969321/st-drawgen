@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.50 */
+/* 叽叽画室 · DrawGen v1.8.51 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -413,22 +413,27 @@
 .sdg-btns button:enabled:hover { background: var(--sdg-accent-soft) !important; color: var(--sdg-accent) !important; border-color: var(--sdg-accent) !important; }
 .sdg-btns button:enabled:active { background: var(--sdg-accent) !important; color: var(--sdg-accent-fg) !important; border-color: var(--sdg-accent) !important; }
 .sdg-btns button:disabled { opacity: 0.5 !important; cursor: not-allowed !important; }
-/* 提取、生图沿用各自页签的配色。 */
+/* 工具条叠一层原「注入」的中性底色，细边沿用页签的粉、蓝两色。 */
+.sdg-main-btns { --sdg-action-line: var(--sdg-blush) !important; }
+.sdg-main-btns button:nth-child(even) { --sdg-action-line: var(--sdg-blue) !important; }
 .sdg-main-btns button {
+    min-width: 0 !important;
+    flex: 1 1 0 !important;
+    min-height: 32px !important;
+    border-radius: 16px !important;
     padding: 7px 7px !important;
     font-size: 12px !important;
-    font-weight: 600 !important;
-    background: var(--sdg-action-bg, var(--sdg-btn)) !important;
-    color: var(--sdg-action-ink, var(--sdg-fg)) !important;
+    font-weight: 400 !important;
 }
-.sdg-main-btns .sdg-primary { --sdg-action-bg: var(--sdg-blue) !important; --sdg-action-ink: var(--sdg-blue-ink) !important; }
-#sdg-btn-generate { --sdg-action-bg: var(--sdg-blush) !important; --sdg-action-ink: var(--sdg-blush-ink) !important; }
-.sdg-main-btns .sdg-danger { --sdg-action-bg: var(--sdg-err-soft) !important; --sdg-action-ink: var(--sdg-err) !important; }
-.sdg-main-btns button:enabled:hover {
-    background: var(--sdg-action-bg, var(--sdg-btn)) !important;
+.sdg-main-btns .sdg-primary { --sdg-action-ink: var(--sdg-blue-ink) !important; }
+#sdg-btn-generate { --sdg-action-ink: var(--sdg-blush-ink) !important; }
+.sdg-main-btns .sdg-danger { --sdg-action-ink: var(--sdg-err) !important; }
+.sdg-main-btns button, .sdg-main-btns button:enabled:is(:hover, :active) {
+    background: linear-gradient(var(--sdg-btn), var(--sdg-btn)), var(--sdg-btn) !important;
     color: var(--sdg-action-ink, var(--sdg-fg)) !important;
-    border-color: currentColor !important;
+    border-color: var(--sdg-action-line) !important;
 }
+.sdg-main-btns button:enabled:hover { box-shadow: 0 0 0 1px var(--sdg-action-line) !important; }
 .sdg-main-btns button:enabled:active { box-shadow: inset 0 0 0 1px currentColor !important; }
 
 .sdg-row { display: flex !important; align-items: center !important; gap: 10px !important; flex-wrap: wrap !important; }
@@ -571,6 +576,12 @@
     color: var(--sdg-rose-ink) !important;
     border-color: var(--sdg-blush) !important;
 }
+#sdg-gen-fetch-models {
+    background: var(--sdg-blue) !important;
+    color: var(--sdg-blue-ink) !important;
+    border-color: var(--sdg-blue) !important;
+}
+#sdg-gen-fetch-models:enabled:hover { box-shadow: 0 0 0 1px var(--sdg-blue) !important; }
 .sdg-connections .sdg-field {
     display: grid !important; grid-template-columns: 62px minmax(0, 1fr) !important;
     align-items: center !important; column-gap: 6px !important; min-height: 35px !important;
@@ -838,11 +849,6 @@
     box-shadow: 12px 0 var(--sdg-key-edge), 24px 0 var(--sdg-key-edge) !important;
 }
 #sdg-panel .sdg-notepad .sdg-main-btns { flex-wrap: nowrap !important; margin-top: 8px !important; }
-.sdg-main-btns button {
-    min-width: 0 !important; flex: 1 1 0 !important; min-height: 32px !important; font-weight: 400 !important;
-    border-color: transparent !important; border-radius: 16px !important;
-}
-.sdg-main-btns .sdg-danger { --sdg-action-bg: transparent !important; }
 #sdg-editor .sdg-editor-ta { font-family: var(--sdg-font) !important; }
 }
 
