@@ -258,3 +258,67 @@ test('normal extraction saves its marker before generating and preserves the sam
     assert.equal(f.msg.extra.sdg_desc, 'current-room current-action');
     assert.deepEqual(clone(f.msg.swipe_info[2].extra.sdg_gal['2']['0'].list), [IMAGE]);
 });
+
+test('删除前两个标记后，点剩下那一条的重画发送第三段原文，结果回到第三个图库', async t => {
+    const msg = swipedMessage({ records: false });
+    msg.mes = msg.swipes[2] = [tag('first'), tag('second'), tag('third')].join('\n');
+    const f = fixture(t, msg);
+    ['first.png', 'second.png', 'third.png'].forEach((url, i) => f.debug.setImage(msg, i, url));
+    f.debug.renderFloorImage(0);
+    msg.mes = msg.swipes[2] = tag('third');
+    f.debug.renderFloorImage(0);
+    const button = f.w.document.querySelector('.sdg-slot-regen');
+    assert.ok(button);
+    button.click();
+    await f.until(() => f.images().length === 1 && f.saves() > 0);
+    assert.equal(f.prompt(f.images()[0]), 'Setting: third');
+    const history = msg.extra.sdg_gal['2'];
+    assert.deepEqual(clone(history['0'].list), ['first.png']);
+    assert.deepEqual(clone(history['1'].list), ['second.png']);
+    assert.deepEqual(clone(history['2'].list), ['third.png', IMAGE]);
+});
+
+test('等待生图时删掉前面两个标记，迟到的第三张仍能在新位置显示', async t => {
+    const msg = swipedMessage({ records: false });
+    msg.mes = msg.swipes[2] = [tag('first'), tag('second'), tag('third')].join('\n');
+    const f = fixture(t, msg), pending = deferred();
+    f.respond(() => pending.promise);
+    const draw = f.debug.generateForFloor(0, '', 2);
+    msg.mes = msg.swipes[2] = tag('third');
+    f.debug.renderFloorImage(0);
+    pending.resolve(response('![](' + IMAGE + ')'));
+    await f.finish(draw);
+    assert.equal(f.w.document.querySelector('.sdg-slot img').getAttribute('src'), IMAGE);
+    assert.equal(f.w.document.querySelector('.sdg-tag').textContent, 'third');
+});
+
+test('生图期间删除目标标签，迟到的图只进预览，不能覆盖保留的第三条', async t => {
+    const msg = swipedMessage({ records: false });
+    msg.mes = msg.swipes[2] = [tag('first'), tag('second'), tag('third')].join('\n');
+    const f = fixture(t, msg), pending = deferred();
+    f.debug.setImage(msg, 2, 'third.png');
+    f.respond(() => pending.promise);
+    const draw = f.debug.generateForFloor(0, '', 0);
+    msg.mes = msg.swipes[2] = tag('third');
+    pending.resolve(response('![](' + IMAGE + ')'));
+    await f.finish(draw);
+    assert.equal(f.w.document.querySelector('.sdg-slot img').getAttribute('src'), 'third.png');
+    assert.equal(f.w.document.querySelector('#sdg-image-preview img').getAttribute('src'), IMAGE);
+});
+
+test('编辑楼层后，面板跟随已删除的预览，手写草稿保持原样', async t => {
+    for (const draft of [false, true]) {
+        const msg = swipedMessage({ records: false });
+        msg.mes = msg.swipes[2] = [tag('first'), tag('second'), tag('third')].join('\n');
+        const f = fixture(t, msg);
+        f.respond(() => response('first'));
+        await f.finish(f.debug.runExtract(msg.mes, '', { targetIdx: 0 }));
+        f.debug.renderFloorImage(0);
+        const preview = f.w.document.querySelector('#sdg-preview');
+        assert.equal(preview.value, 'first');
+        if (draft) preview.value = 'my draft';
+        msg.mes = msg.swipes[2] = tag('third');
+        f.debug.renderFloorImage(0);
+        assert.equal(preview.value, draft ? 'my draft' : 'third');
+    }
+});

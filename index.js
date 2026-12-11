@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.57
+ *  叽叽画室 · DrawGen v1.8.58
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.57";
+    const VERSION = "1.8.58";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -3361,26 +3361,7 @@
        （那些美化只在它们自己的事件里渲染，被别人重绘后不会重跑），得重启页面才恢复。
        这里只动 .sdg-slot、孤儿图和标记文本节点，楼里其他节点一概不碰。 */
     function rerenderFloor(idx) {
-        try {
-            const c = ctx();
-            const msg = (c.chat || [])[idx];
-            if (!msg) return;
-            const el = q('#chat .mes[mesid="' + idx + '"] .mes_text');
-            if (!el) return;
-            const tags = findAllTags(msg.mes);
-            /* 1. 摘掉我们的旧槽和孤儿图（标记文本在渲染时已被换进槽里，摘槽即摘标记） */
-            Array.prototype.slice.call(el.querySelectorAll(".sdg-slot")).forEach(function (s) { s.remove(); });
-            const orphan = el.querySelector("img.sdg-img.sdg-orphan"); if (orphan) orphan.remove();
-            /* 2. 楼里已有的标记文本原地转成槽（只碰文本节点，美化插件的 HTML 原样不动） */
-            replaceMarkersInDom(el);
-            if (el.querySelectorAll(".sdg-slot").length < tags.length) replaceMarkersAcrossNodes(el);
-            /* 3. 还缺的标记（刚注入到楼尾的那条）补一个文本节点再转一次 */
-            const made = el.querySelectorAll(".sdg-slot").length;
-            for (let k = made; k < tags.length; k++) {
-                el.appendChild(document.createTextNode("\n\n" + tags[k].full));
-            }
-            if (tags.length > made) replaceMarkersInDom(el);
-        } catch (e) { log("rerenderFloor:", e.message); }
+        try { renderFloorImage(idx); } catch (e) { log("rerenderFloor:", e.message); }
         setTimeout(function () { try { renderFloorImage(idx, { domRetry: 2 }); installMesButtons(); } catch (e) {} }, 60);
     }
 
@@ -3466,7 +3447,7 @@
                             ev.preventDefault(); ev.stopPropagation();
                             const msgP = (ctx().chat || [])[idx0];
                             if (msgP) {
-                                stepImage(msgP, si, Number(pg.getAttribute("data-d")) || 1);
+                                stepImage(msgP, Number(slot.dataset.gallerySlot), Number(pg.getAttribute("data-d")) || 1);
                                 syncSwipeExtra(msgP);
                                 persistChat("翻图");
                                 slot.removeAttribute("data-sig");
@@ -3476,7 +3457,7 @@
                         }
                         if (tg.closest(".sdg-bar")) {
                             ev.preventDefault(); ev.stopPropagation();
-                            const k = idx0 + ":" + si;
+                            const k = idx0 + ":" + swipeKey((ctx().chat || [])[idx0]) + ":" + slot.dataset.gallerySlot;
                             collapsed[k] = !collapsed[k];
                             slot.removeAttribute("data-sig");
                             renderFloorImage(idx0);
@@ -4792,6 +4773,58 @@
         }
         return msg.extra.sdg_gal;
     }
+    /* 正文位置随编辑变化；图库编号固定，翻页、重画和迟到的下载都用同一份历史。 */
+    const observedMarkers = new WeakMap();
+    function markerKeys(tags) {
+        const seen = new Map();
+        return tags.map(function (tag) {
+            const text = tag.inner.replace(/\s+/g, " ").trim();
+            const occurrence = seen.get(text) || 0;
+            seen.set(text, occurrence + 1);
+            return occurrence + ":" + text;
+        });
+    }
+    function galleryBindings(msg, tags, settled = true) {
+        const ex = msg.extra || {};
+        const gal = ex.sdg_images || ex.sdg_image ? galWrite(msg) : galRead(msg);
+        const group = gal[swipeKey(msg)] || {};
+        const byMarker = new Map();
+        let next = tags.length, legacyFits = settled;
+        for (const [slot, record] of Object.entries(group)) {
+            const n = Number(slot);
+            if (!Number.isSafeInteger(n) || n < 0 || !record) continue;
+            next = Math.max(next, n + 1);
+            const marker = record.marker || observedMarkers.get(record);
+            if (marker) byMarker.set(marker, n);
+            else if (n >= tags.length) legacyFits = false;
+        }
+        return markerKeys(tags).map(function (marker, i) {
+            let slot = byMarker.get(marker);
+            if (slot === undefined) {
+                const record = group[i];
+                if (!record) slot = i;
+                else if (legacyFits && Array.isArray(record.list) && !record.marker && !observedMarkers.has(record)) {
+                    observedMarkers.set(record, marker);
+                    slot = i;
+                } else slot = next++;
+            }
+            return { marker: marker, slot: slot };
+        });
+    }
+    /* 旧记录只在看过编辑前的标签后认领。普通重绘不改聊天，也不写其他 swipe 的快照。 */
+    function saveObservedMarkers(msg) {
+        const group = galRead(msg)[swipeKey(msg)];
+        if (!group) return;
+        let changed = false;
+        for (const record of Object.values(group)) {
+            const marker = observedMarkers.get(record);
+            if (marker && !record.marker) { record.marker = marker; changed = true; }
+        }
+        if (changed) {
+            syncSwipeExtra(msg);
+            persistChat("保存标签与旧图片的对应关系");
+        }
+    }
     function slotRec(msg, slot) {
         const g = galRead(msg);
         const legacyTop = (msg && msg.extra && (msg.extra.sdg_images || msg.extra.sdg_image)) ? galWrite(msg) : g;
@@ -4810,7 +4843,7 @@
     function getImageCount(msg, slot) { const r = slotRec(msg, slot); return r ? r.list.length : 0; }
     function getImageCur(msg, slot) { const r = slotRec(msg, slot); return r ? Math.min(Math.max(Number(r.cur) || 0, 0), r.list.length - 1) : 0; }
     /* 新图追加进历史并成为当前 */
-    function setImage(msg, slot, url, swipeOverride) {
+    function setImage(msg, slot, url, swipeOverride, binding) {
         /* swipeOverride：生图是异步的，等图回来时她可能已经左右滑到别的回复了。
            不指定的话 swipeKey 读到的是「现在」那条，图就归错了人。 */
         const g = galWrite(msg), sk = swipeOverride || swipeKey(msg);
@@ -4820,8 +4853,11 @@
             if (saved) g[sk] = saved;
         }
         if (!g[sk] || typeof g[sk] !== "object") g[sk] = {};
+        if (!binding && sk === swipeKey(msg)) binding = galleryBindings(msg, findAllTags(msg.mes))[slot];
+        if (binding) slot = binding.slot;
         let r = g[sk][String(slot)];
         if (!r || !Array.isArray(r.list)) r = g[sk][String(slot)] = { list: [], cur: 0 };
+        if (binding) r.marker = binding.marker;
         r.list.push(String(url || ""));
         if (r.list.length > 20) r.list.shift();
         r.cur = r.list.length - 1;
@@ -4857,23 +4893,29 @@
         return true;
     }
 
-    /* 上一次重绘时这楼正文里有几个标记（纯内存，不写进聊天记录）。
-       「她把标记删了」只能靠前后对比判断：**亲眼看到从有变没**才算删。
-       本来就没标记的楼（图贴在楼尾那种）值一直是 0，永远不会被判成删；
-       刷新后这张表是空的，没观察到转变就什么都不做。 */
-    const tagsSeen = {};
-    function tagsSeenKey(idx, msg) { return idx + ":" + swipeKey(msg); }
-    /* 她编辑完这一楼：标记从有变没 → 这楼的图跟着清（只清这一楼） */
+    /* 只拿同一条回复实际渲染过的标签作比较，编辑前没显示过的楼不据此清图。 */
+    let tagsSeen = new WeakMap();
+    function rememberRenderedTags(idx, msg, tags) {
+        let replies = tagsSeen.get(msg);
+        if (!replies) { replies = new Map(); tagsSeen.set(msg, replies); }
+        const sk = swipeKey(msg), previous = replies.get(sk);
+        const current = tags.map(tag => tag.inner);
+        const preview = idx === currentIdx && currentDesc && q("#sdg-preview");
+        if (preview && previous && preview.value === currentDesc &&
+            !current.includes(currentDesc)) {
+            const removed = previous.filter(text => !current.includes(text));
+            if (removed.includes(currentDesc) || (removed.length && findAllTags(currentDesc).some(tag => removed.includes(tag.inner)))) {
+                layersFresh = false;
+                setPreview(current.length ? current[current.length - 1] : "");
+            }
+        }
+        replies.set(sk, current);
+    }
     function dropIfMarkersGone(idx, msg) {
-        if (!msg || msg.is_user) return false;
-        const body = String(msg.mes || "").trim();
-        if (!body) return false;                       /* 流式刚开始 / 切 swipe 那一瞬间正文是空的 */
-        const k = tagsSeenKey(idx, msg);
-        if (!(Number(tagsSeen[k]) > 0)) return false;  /* 上次重绘时就没有标记 → 不是她删的 */
-        if (findAllTags(msg.mes).length) return false;
-        if (!hasAnyImage(msg)) { tagsSeen[k] = 0; return false; }
-        tagsSeen[k] = 0;
-        return dropFloorImages(msg, "标记被删，清图");
+        if (!msg || msg.is_user || !String(msg.mes || "").trim()) return false;
+        const replies = tagsSeen.get(msg), previous = replies && replies.get(swipeKey(msg));
+        if (!previous || !previous.length || findAllTags(msg.mes).length) return false;
+        return hasAnyImage(msg) && dropFloorImages(msg, "标记被删，清图");
     }
 
     function escHtml(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
@@ -5164,6 +5206,7 @@
                 const frag = document.createDocumentFragment();
                 let last = 0, m;
                 while ((m = re.exec(text)) !== null) {
+                    if (!String(m[2] || "").trim()) continue;
                     if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
                     const slot = document.createElement("div");
                     slot.className = "sdg-slot";
@@ -5173,6 +5216,7 @@
                     last = m.index + m[0].length;
                     made++;
                 }
+                if (!last) continue;
                 if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
                 tn.parentNode.replaceChild(frag, tn);
                 break;
@@ -5212,7 +5256,8 @@
             let hit = null;
             for (const re of regs) {
                 re.lastIndex = 0;
-                const m = re.exec(full);
+                let m = re.exec(full);
+                while (m && !String(m[2] || "").trim()) m = re.exec(full);
                 if (m) { hit = { s: m.index, e: m.index + m[0].length, inner: String(m[2] || "").trim() }; break; }
             }
             if (!hit || !hit.inner) break;
@@ -5279,7 +5324,10 @@
             return false;
         }
         const tags = findAllTags(msg.mes);
-        tagsSeen[tagsSeenKey(idx, msg)] = tags.length;
+        const swipesArr = Array.isArray(msg.swipes) ? msg.swipes : null;
+        const swipeSettled = !swipesArr || !Number.isInteger(msg.swipe_id) ||
+            (swipesArr[msg.swipe_id] != null && swipesArr[msg.swipe_id] === msg.mes);
+        if (swipeSettled) rememberRenderedTags(idx, msg, tags);
         const hide = cfg().hideTagText !== false;
 
         /* swipe 变了：这楼的槽全部作废重来（否则旧回复的图挂在新回复上） */
@@ -5298,47 +5346,62 @@
             return showOrphanImage(el, hasAnyImage(msg) ? getImage(msg, 0) : "");
         }
 
-        /* 第一遍：文本节点里的标记 → 槽（只碰文本，别的插件的 HTML 原样留着） */
-        const have = el.querySelectorAll(".sdg-slot").length;
-        if (have < tags.length) {
+        const bindings = galleryBindings(msg, tags, swipeSettled);
+        const active = new Map(bindings.map((b, i) => [b.marker, i]));
+        /* 编辑保存时，酒馆可能只替换正文的一部分，先移除仍挂在旧 DOM 上的失效标签。 */
+        for (const slot of el.querySelectorAll(".sdg-slot")) {
+            if (slot.__sdgMarker !== undefined && !active.has(slot.__sdgMarker)) slot.remove();
+        }
+        if (el.querySelectorAll(".sdg-slot").length < tags.length) {
             replaceMarkersInDom(el);
-            /* 还缺 → 标记大概率被酒馆的换行渲染拆到了多个节点里，跨节点再来一遍 */
             if (el.querySelectorAll(".sdg-slot").length < tags.length) replaceMarkersAcrossNodes(el);
-            const orphan = el.querySelector("img.sdg-img.sdg-orphan"); if (orphan) orphan.remove();
         }
-        /* 标记文本不在 DOM 里（swipe/重绘竞态把文本节点吞过）：补回文本节点再转一遍，
-           否则这层的槽只能永远退到楼尾显示。
-           但 re-roll 进行中不算（swipe_id 已前移、swipes[new] 还是空洞，msg.mes 仍是旧回复）——
-           这时补回的会是旧标记，重roll出来的楼层凭空多出旧框 */
-        const swipesArr = Array.isArray(msg.swipes) ? msg.swipes : null;
-        const swipeSettled = !swipesArr || !Number.isInteger(msg.swipe_id) ||
-            (swipesArr[msg.swipe_id] != null && swipesArr[msg.swipe_id] === msg.mes);
-        const made = el.querySelectorAll(".sdg-slot").length;
-        if (swipeSettled && made < tags.length) {
-            for (let k = made; k < tags.length; k++) el.appendChild(document.createTextNode("\n\n" + tags[k].full));
-            replaceMarkersInDom(el);
-            replaceMarkersAcrossNodes(el);
+        const orphan = el.querySelector("img.sdg-img.sdg-orphan");
+        if (orphan) orphan.remove();
+        const slots = new Map(), unmatched = [];
+        for (const slot of el.querySelectorAll(".sdg-slot")) {
+            let i = active.get(slot.__sdgMarker);
+            if (i === undefined) {
+                const text = slot.querySelector(".sdg-tag").textContent.replace(/\s+/g, " ").trim();
+                i = tags.findIndex((tag, j) => !slots.has(j) && tag.inner.replace(/\s+/g, " ").trim() === text);
+            }
+            if (i >= 0 && !slots.has(i)) slots.set(i, slot);
+            else unmatched.push(slot);
         }
-        /* 第二遍：按文档顺序给槽编号，按状态填内容 */
-        const slots = Array.prototype.slice.call(el.querySelectorAll(".sdg-slot"));
-        if (!slots.length) {
-            /* 两种替换都没建出槽（楼被别的插件改造过等）：图退到楼尾显示 */
-            const src0 = hasAnyImage(msg) ? getImage(msg, 0) : "";
-            if (src0) { log("槽建不出来，图退到楼尾"); return showOrphanImage(el, src0); }
-            return false;
+        /* Markdown 有时改写文字或隐藏整段。保留已经匹配的槽，只补真正缺少的标签。 */
+        let following = null;
+        for (let i = tags.length - 1; i >= 0; i--) {
+            if (slots.has(i)) { following = slots.get(i); continue; }
+            let slot = unmatched.pop();
+            if (!slot) {
+                if (!swipeSettled) continue;
+                slot = document.createElement("div");
+                slot.className = "sdg-slot";
+                slot.innerHTML = '<div class="sdg-slot-body"></div><div class="sdg-tag"></div>';
+                if (following) following.before(slot);
+                else el.appendChild(slot);
+            }
+            slot.querySelector(".sdg-tag").textContent = tags[i].inner;
+            slots.set(i, slot);
+            following = slot;
         }
-        slots.forEach(function (slot, i) {
-            slot.setAttribute("data-i", String(i));
+        unmatched.forEach(slot => slot.remove());
+        slots.forEach(function (slot, index) {
+            const binding = bindings[index], i = binding.slot;
+            slot.__sdgMarker = binding.marker;
+            slot.setAttribute("data-i", String(index));
+            slot.dataset.gallerySlot = String(i);
             const body = slot.querySelector(".sdg-slot-body");
             const tagEl = slot.querySelector(".sdg-tag");
             if (tagEl) tagEl.style.display = hide ? "none" : "";
             const src = getImage(msg, i);
             const total = getImageCount(msg, i), cur = getImageCur(msg, i);
-            const busy = !!genBusy[idx + ":" + i];
-            const open = !collapsed[idx + ":" + i];
+            const busy = !!genBusy[idx + ":" + sk + ":" + i];
+            const open = !collapsed[idx + ":" + sk + ":" + i];
             const state = busy ? "busy" : (src ? "img" : "empty");
             const sig = state + "|" + (state === "img" ? (open ? "o" : "c") + "|" + cur + "/" + total + "|" + src.length : "");
-            if (slot.getAttribute("data-sig") === sig) return;
+            if (slot.getAttribute("data-sig") === sig && slot.__sdgSrc === src) return;
+            slot.__sdgSrc = src;
             slot.setAttribute("data-sig", sig);
             fillSlot(body, state, src, open, cur, total);
         });
@@ -5601,7 +5664,9 @@
         if (!desc) throw new Error("没有可用的生图描述");
         if (idx >= 0) currentIdx = idx;
 
-        const key = idx + ":" + slot;
+        const binding = msg && tags[slot] ? galleryBindings(msg, tags)[slot] : null;
+        const storageSlot = binding ? binding.slot : slot;
+        const key = idx + ":" + swipeKey(msg) + ":" + storageSlot;
         if (Object.keys(genBusy).length) { setStatus("已有图片正在生成，请完成后再操作", C_WARN); return ""; }
         if (q("#sdg-image-preview a[download]")) { setStatus("请先下载或关闭上一张图片预览，再生成下一张", C_WARN); return ""; }
         genBusy[key] = true;
@@ -5623,7 +5688,13 @@
                     setStatus("原聊天已切换或楼层已删除，图片仅在预览中，请先保存", C_WARN);
                     return image;
                 }
-                setImage(msg, slot, image, swipeAtStart);
+                const originText = swipeKey(msg) === swipeAtStart ? msg.mes : (msg.swipes || [])[Number(swipeAtStart)];
+                if (binding && !markerKeys(findAllTags(originText)).includes(binding.marker)) {
+                    openImagePreview(image);
+                    setStatus("原生图标签已被编辑或删除，图片可在预览中保存", C_WARN);
+                    return image;
+                }
+                setImage(msg, slot, image, swipeAtStart, binding);
                 const movedSwipe = swipeAtStart && swipeKey(msg) !== swipeAtStart;
                 const origin = movedSwipe ? swipeInfoSlot(msg, true, swipeAtStart) : null;
                 const recordTarget = movedSwipe ? (origin ? { extra: origin.extra } : null) : msg;
@@ -5644,7 +5715,7 @@
                 log("只存了外链，没能存成本地文件：", lastImageDownloadError);
                 setStatus("生图完成，但只存了外链（下载被拦，可能过期；稍后会自动重试补存）：" + lastImageDownloadError, C_WARN);
                 toast("这张图只存了外链，可能会过期", null);
-                scheduleLateSave(idx, slot, String(image));
+                scheduleLateSave(idx, storageSlot, String(image));
             } else if (String(image).startsWith("data:image/")) {
                 setStatus("生图完成，但上传失败只存了内嵌数据（聊天文件会变大）", C_WARN);
             } else {
@@ -5665,7 +5736,8 @@
     async function onGenSlot(idx, slot, force) {
         try {
             const msg = (ctx().chat || [])[idx]; if (!msg) return;
-            if (!force && getImage(msg, slot)) return;
+            const binding = galleryBindings(msg, findAllTags(msg.mes))[slot];
+            if (!binding || (!force && getImage(msg, binding.slot))) return;
             await generateForFloor(idx, "", slot);
         } catch (e) { /* 已提示 */ }
     }
@@ -5836,7 +5908,8 @@
                                 setStatus("回复已切换或修改，已停止原回复剩余标记的自动生图", C_WARN);
                                 break;
                             }
-                            if (getImage(msg, s)) continue;
+                            const binding = galleryBindings(msg, tags)[s];
+                            if (getImage(msg, binding.slot)) continue;
                             try { await generateForFloor(i, tags[s].inner, s); } catch (e) {}
                         }
                     })();
@@ -7068,6 +7141,7 @@
                         try {
                             const n0 = Number(i);
                             const m0 = Number.isFinite(n0) ? (ctx().chat || [])[n0] : null;
+                            if (evName !== "MESSAGE_SWIPED" && m0 && !q('#chat .mes[mesid="' + n0 + '"] .edit_textarea')) saveObservedMarkers(m0);
                             if (m0 && restoreSwipeExtra(m0)) persistChat("swipe 恢复");
                         } catch (e) {}
                         /* 她刚把这楼的标记删掉（上一次重绘时还在）→ 图跟着清。
@@ -7105,7 +7179,7 @@
                     /* 折叠状态按「楼号:槽位」记，tagsSeen 按楼号记 swipe——跨聊天都会串楼层，
                        tagsSeen 串了会让清图逻辑把新聊天同楼号的图当成「她删了标记」误清掉 */
                     for (const k in collapsed) delete collapsed[k];
-                    for (const k in tagsSeen) delete tagsSeen[k];
+                    tagsSeen = new WeakMap();
                     /* 分层框还是旧聊天的内容，不清会把旧场景沿用到新聊天 */
                     setLayerBoxes({});
                     setTimeout(function () { healChatRecoveredRefs(); applyKeepCutoff(); renderAllImages(); installMesButtons(); sweepExternalLinks(); }, 300);

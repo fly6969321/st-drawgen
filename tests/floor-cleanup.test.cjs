@@ -204,3 +204,68 @@ test('删标记之后再也不会二次触发（图库已经空了）', async (t
     await f.flush();
     assert.equal(f.saves(), saves1, '没有图可清就不该再落盘');
 });
+
+const threeTags = ['image###First scene###', 'image###Second scene###', 'image###Third scene###'];
+const visibleSlots = f => Array.from(f.w.document.querySelectorAll('.mes_text .sdg-slot'), el => ({
+    prompt: el.querySelector('.sdg-tag').textContent,
+    image: el.querySelector('img.sdg-img')?.getAttribute('src') || null
+}));
+
+test('同楼只留第三个标记：正文、原图和翻页历史都属于第三个标记', async t => {
+    const f = fixture(t, [threeTags.join('\n')]);
+    const msg = f.chat[0];
+    [P1, P2, P3].forEach((url, i) => f.debug.setImage(msg, i, url));
+    f.debug.setImage(msg, 2, 'third-redraw.png');
+    f.draw(0);
+    f.edit(0, '只留末图\n' + threeTags[2]);
+    await f.flush();
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: 'third-redraw.png' }]);
+    f.w.document.querySelector('.sdg-pg[data-d="-1"]').click();
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: P3 }]);
+    const reopened = fixture(t, [msg.mes]);
+    reopened.chat[0].extra = JSON.parse(JSON.stringify(msg.extra));
+    reopened.draw(0);
+    assert.deepEqual(visibleSlots(reopened), [{ prompt: 'Third scene', image: P3 }]);
+});
+
+test('正文编辑后仍复用旧 DOM 时，删掉的标签不再显示，未生图的第三条保持空槽', t => {
+    const f = fixture(t, [threeTags.join('\n')]);
+    f.debug.setImage(f.chat[0], 0, P1);
+    f.draw(0);
+    f.chat[0].mes = f.chat[0].swipes[0] = threeTags[2];
+    f.draw(0);
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: null }]);
+});
+
+test('旧版按位置保存的图片在编辑前已显示过，重排和插入后依然对应原标签', async t => {
+    const f = fixture(t, [threeTags.join('\n')]);
+    f.chat[0].extra.sdg_gal = { '0': { '0': { list: [P1], cur: 0 }, '2': { list: [P3], cur: 0 } } };
+    f.draw(0);
+    f.edit(0, [threeTags[2], 'image###New scene###', threeTags[0]].join('\n'));
+    await f.flush();
+    assert.deepEqual(visibleSlots(f), [
+        { prompt: 'Third scene', image: P3 }, { prompt: 'New scene', image: null }, { prompt: 'First scene', image: P1 }
+    ]);
+});
+
+test('空的标记外壳不占用第三条的显示位置', async t => {
+    const f = fixture(t, [threeTags.join('\n')]);
+    [P1, P2, P3].forEach((url, i) => f.debug.setImage(f.chat[0], i, url));
+    f.draw(0);
+    f.edit(0, 'image######\nimage###   ###\n' + threeTags[2]);
+    await f.flush();
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: P3 }]);
+});
+
+test('旧版已经删过标签且图片归属不明时避免错配，还原原顺序后能找回第三张', async t => {
+    const f = fixture(t, [threeTags[2]]);
+    const records = [P1, P2, P3].map(image => ({ list: [image], cur: 0 }));
+    f.chat[0].extra.sdg_gal = { '0': Object.assign({}, records) };
+    f.draw(0);
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: null }]);
+    f.edit(0, threeTags.join('\n'));
+    await f.flush();
+    f.edit(0, threeTags[2]);
+    await f.flush();
+    assert.deepEqual(visibleSlots(f), [{ prompt: 'Third scene', image: P3 }]);
+});

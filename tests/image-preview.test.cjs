@@ -305,7 +305,7 @@ test('cloned chat DOM remains clickable without another render', t => {
 
 test('multiple slots preview their own image', t => {
     const f = fixture(t);
-    f.msg.mes = 'image###first### image###second###';
+    f.msg.mes += ' image###second###';
     f.text.textContent = f.msg.mes;
     f.debug.setImage(f.msg, 1, B);
     f.debug.renderFloorImage(0);
