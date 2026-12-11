@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.43
+ *  叽叽画室 · DrawGen v1.8.44
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.43";
+    const VERSION = "1.8.44";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -5964,21 +5964,24 @@
         left: "m14 6-6 6 6 6", right: "m10 6 6 6-6 6",
         test: "m3 13 4 0 3-7 4 13 3-7h4"
     };
-    const STUDIO_CAT = '<g stroke="#665c70" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">' +
-        '<path fill="#fff6f3" d="M9 27 11 9q1-3 4 0l9 9q6-2 11 0l11-9q3-2 3 2l1 19q5 7 3 13-3 12-22 13Q11 56 7 44q-3-9 2-17Z"/>' +
-        '<path fill="#e0cbd0" stroke="none" d="m12 23 2-11 8 8-5 3Zm29 0 6-10 1 14q-3 8-9 7-8-2-5-9 2-4 7-2Z"/>' +
-        '<path fill="#cbbfdc" d="M11 20q1-7 8-10 5-2 10 0 6 1 8 6 0 2-4 3l-18 5q-5 1-4-4Z"/>' +
-        '<path fill="none" d="m22 9 1-4 4 1M17 33q2-4 5 0m12 0q2-4 5 0m-13 3 2.5 2 2-2Zm2.5 2q-1 5-5 2m5-2q2 5 5 1M14 37l-6-1m6 5-7 1m34-5 7-2"/>' +
-        '<path stroke="#d8adba" d="m17 37 2 1m17-1 2-1"/>' +
-        '<path fill="#dfbfd1" d="m36 49 16-24 4 3-17 24-5 3Z"/><path fill="#e1d4df" d="m49 29 4-6 4 3-4 6Z"/>' +
-        '<path fill="#9baac2" d="M52 24q0-5 4-7 4-2 4-5 3 9-3 14Z"/></g>';
-    const STUDIO_DESK = '<g stroke-linecap="round" stroke-linejoin="round" stroke="#676073" stroke-width="1.6">' +
-        '<g transform="rotate(-8 31 23)"><path fill="#faf2f4" d="M8 7h37v30H8z"/><path fill="#ccdce8" d="M12 11h29v19H12z"/>' +
-        '<path fill="#a6baca" d="m13 29 9-10 6 6 4-4 8 8Z"/><circle cx="34" cy="16" r="2.6" fill="#efd7db" stroke="none"/>' +
-        '<path fill="#c6b8d8" d="m19 5 13 1-1 5-13-1Z"/></g>' +
-        '<path fill="#dfbdce" d="m58 26-6-16 1-5 4 3 6 17Z"/><path fill="#c4cce0" d="m63 26 4-21 3 1-3 21Z"/>' +
-        '<path fill="#d6c8dc" d="m68 25 7-13 3 1-7 14Z"/><path fill="#d9cbe4" d="m53 23 21-2-2 16-14 1Z"/>' +
-        '<path fill="none" stroke="#968aa7" d="m59 27 1.5 6m5-7-.5 6"/><path fill="none" stroke="#aea4bb" d="M8 41h65m7-23 3-1m-4-3 1-2"/></g>';
+    // The hanging ears and front paw keep the silhouette readable on the 30px drawer icon.
+    const STUDIO_DOG = '<g stroke="#674b46" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path fill="#fffaf1" d="M17 42c-2 5-4 10-2 14 3 4 24 4 28 0 1-5-2-11-5-15Z"/>' +
+        '<path fill="#fffaf1" d="M14 21c1-9 8-14 17-13 10 0 18 7 18 19 0 11-7 18-19 18-12 0-19-7-18-16Z"/>' +
+        '<path fill="#fffaf1" d="M17 14c-5-2-9 4-11 11-2 6-2 11 2 12 5 2 9-7 11-15m23-8c5-1 10 5 11 12 1 5 0 8-3 9-4 1-7-5-8-11"/>' +
+        '<path fill="#674b46" stroke="none" d="M20 25a2 2.8 0 1 0 4 0 2 2.8 0 1 0-4 0Zm14 0a2 2.8 0 1 0 4 0 2 2.8 0 1 0-4 0Zm-8 5c0-2 7-2 7 0 0 2-2 4-3.5 4S26 32 26 30Z"/>' +
+        '<path fill="none" d="M29.5 34c0 2-2 3-4 2m4-2c0 2 2 3 4 2"/>' +
+        '<path stroke="#dfa6a3" stroke-width="3" d="m17 31 3 1m18-1 3-1"/>' +
+        '<path fill="#dfa6a3" d="M18 43q10 5 20 0l-5 9-6-5-5 2Z"/>' +
+        '<g transform="rotate(32 47 39)"><path fill="#acc6d5" d="M44 20h6v31l-3 8-3-8Z"/><path fill="#fffaf1" d="m44 50 3 9 3-9Z"/><path d="m46 56 1 3 1-3" fill="#674b46"/></g>' +
+        '<path fill="#fffaf1" d="M37 45c1-4 4-6 7-4 3 2 1 6-2 8-2 2-4 2-5 1"/>' +
+        '</g>';
+    const STUDIO_DESK = '<g stroke="#674b46" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' +
+        '<g transform="rotate(-8 30 22)"><path fill="#fffaf1" d="M9 7h37v30H9z"/><path fill="#acc6d5" d="M13 12h29v19H13z"/>' +
+        '<path fill="#fffaf1" d="m14 30 9-10 6 6 4-5 8 9Z"/><circle cx="35" cy="17" r="2.5" fill="#dfa6a3" stroke="none"/>' +
+        '<path fill="#dfa6a3" d="m21 5 14 1-1 5-14-1Z"/></g>' +
+        '<path fill="#acc6d5" d="m59 27-6-17 1-5 3 3 7 18Z"/><path fill="#dfa6a3" d="m66 25 6-18 3 1-5 18Z"/>' +
+        '<path fill="#fffaf1" d="m54 23 20-2-2 16-14 1Z"/><path fill="none" d="M9 41h63m-11-13 1 5"/></g>';
     function installStudioIcons() {
         if (document.getElementById("sdg-studio-symbols")) return;
         const sprite = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -5988,7 +5991,7 @@
         sprite.setAttribute("aria-hidden", "true");
         sprite.setAttribute("focusable", "false");
         sprite.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
-        sprite.innerHTML = '<defs><symbol id="sdg-g-cat" viewBox="0 0 64 64">' + STUDIO_CAT + '</symbol>' +
+        sprite.innerHTML = '<defs><symbol id="sdg-g-dog" viewBox="0 0 64 64">' + STUDIO_DOG + '</symbol>' +
             '<symbol id="sdg-g-desk" viewBox="0 0 86 46">' + STUDIO_DESK + '</symbol>' +
             Object.entries(STUDIO_PATHS).map(function ([name, path]) {
                 return '<symbol id="sdg-g-' + name + '" viewBox="0 0 24 24"><path d="' + path + '"/></symbol>';
@@ -5998,7 +6001,7 @@
     function glyph(name) {
         return '<svg class="sdg-glyph" aria-hidden="true" focusable="false" width="16" height="16"><use href="#sdg-g-' + name + '"/></svg>';
     }
-    function brandMark() { return '<span class="sdg-brand-mark">' + glyph("cat") + '</span>'; }
+    function brandMark() { return '<span class="sdg-brand-mark">' + glyph("dog") + '</span>'; }
 
     function createBall() {
         let ball = q("#sdg-ball");
