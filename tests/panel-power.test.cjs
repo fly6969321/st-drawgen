@@ -26,6 +26,21 @@ function fixture(t, settings) {
     return { w, settings: context.extensionSettings['st-drawgen'] };
 }
 
+test('页签左提取右生图，首次打开提取，已有选择在重开时恢复', t => {
+    const { w, settings } = fixture(t);
+    const d = w.document;
+    const tabs = Array.from(d.querySelectorAll('.sdg-tab'));
+    assert.deepEqual(tabs.map(b => b.dataset.tab), ['ext', 'gen']);
+    assert.equal(d.querySelector('.sdg-pane.on').id, 'sdg-pane-ext');
+    tabs[1].click();
+    assert.equal(settings.tab, 'gen');
+    assert.equal(d.querySelector('.sdg-pane.on').id, tabs[1].getAttribute('aria-controls'));
+
+    const saved = fixture(t, { tab: 'gen' }).w.document;
+    assert.equal(saved.querySelector('.sdg-tab[aria-pressed="true"]').dataset.tab, 'gen');
+    assert.equal(saved.querySelector('.sdg-pane.on').id, 'sdg-pane-gen');
+});
+
 test('顶栏插件开关（圆形滑块）：默认在开位，点一下变关并落盘，再点回来', t => {
     const f = fixture(t, { enabled: true });
     const btn = f.w.document.querySelector('#sdg-power');

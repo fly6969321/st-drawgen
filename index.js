@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.44
+ *  叽叽画室 · DrawGen v1.8.45
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.44";
+    const VERSION = "1.8.45";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -193,7 +193,7 @@
         enabled: true,
         theme: "night",             // day | night
         showBall: true,
-        tab: "gen",                 // 面板当前页签 gen | ext
+        tab: "ext",                 // 面板当前页签 gen | ext
         // —— 提取（副AI）——
         extEndpoint: "", extKey: "", extModel: "",
         extApi: "openai",           // 提取站点接口：openai = OpenAI 兼容 | vertex = Vertex 直连（走酒馆自己的 Vertex 通道，密钥用酒馆里存的）
@@ -5931,33 +5931,23 @@
        ============================================================ */
     /* 工坊图标在本页共用一套 SVG 符号，按钮只引用图形，文字和可访问名称留在控件上。 */
     const STUDIO_PATHS = {
-        gen: "M5 5h14a1 1 0 0 1 1 1v12H4V6a1 1 0 0 1 1-1ZM4 15l5-5 4 4 2-2 5 5M8 21h8M12 18v3M15.5 8.5h.1",
-        ext: "m14 5 5 5M6 15l8-8 3 3-8 8-4 1 1-4Zm8-10 2-2a2 2 0 0 1 3 0l2 2a2 2 0 0 1 0 3l-2 2M3 21h7",
-        style: "M20.5 12c0 1.8-1.4 2.5-3.3 2.2-2.5-.5-4.1.8-3.2 2.7 1.2 2.6-.2 4-2.6 3.7A8.8 8.8 0 1 1 20.5 12ZM7.4 10h.1M10.5 7.1h.1M15.2 7.5h.1M17.7 10.7h.1",
-        layers: "m3 8 9-5 9 5-9 5-9-5Zm1 5 8 4.5 8-4.5M4 17l8 4.5 8-4.5",
-        common: "M3.5 4h7v7h-7zM14 4h6.5v7H14zM9 14h7v6.5H9z",
-        cardbind: "m9 15 6-6M8.3 11.3 5.5 14a3.3 3.3 0 0 0 4.6 4.7l3-2.8M10.9 8.1l3-2.8a3.3 3.3 0 0 1 4.6 4.7l-2.8 2.7",
-        site: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4",
-        sys: "M5 4h14a1 1 0 0 1 1 1v11H9l-5 4V5a1 1 0 0 1 1-1Zm3 5h8m-8 3h5",
-        rules: "M6 3h12a1 1 0 0 1 1 1v16H6zM9 8h7m-7 4h7m-7 4h4",
-        anchors: "M8 7a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM4 20a8 7 0 0 1 16 0ZM6 3H3v3m18 0V3h-3",
-        template: "M8 4H5v5l-2 3 2 3v5h3M16 4h3v5l2 3-2 3v5h-3m-6-8h4",
-        misc: "M4 7h7m5 0h4M4 17h3m5 0h8M11 4h5v6h-5zM7 14h5v6H7z",
+        gen: "M5 5q-1 0-1 2v11q0 2 2 2h12q2 0 2-2V7q0-2-2-2ZM5 16l4-5 4 4 3-3 3 4m-3-7h.1",
+        ext: "M4 20q1-6 5-11 4-5 12-6-1 8-7 12l-6 1Zm1-1L16 8",
         camera: "M3 7h5l2-3h4l2 3h5v13H3zM8.5 13a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0-7 0Z",
         env: "m2 19 7-11 4 6 3-5 6 10H2ZM16 5h.1",
         mood: "m6 3 1.4 4.4L12 9l-4.6 1.5L6 15l-1.4-4.5L1 9l3.6-1.6L6 3Zm11 7 1.4 3.7L22 15l-3.6 1.3L17 20l-1.2-3.7L12 15l3.8-1.3L17 10Z",
         outfit: "m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0Z",
         pose: "M14 4a1.8 1.8 0 1 0 3.6 0A1.8 1.8 0 1 0 14 4Zm-1 4-4 6 5 2 1 5M4 19l5-5m-5-4 5-1 3-2 4 4 4 1",
         model: "m3 7 9-4 9 4-9 5-9-5Zm0 0v10l9 4 9-4V7m-9 5v9",
-        sun: "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5",
+        sun: "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0Zm4-10v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
         moon: "M20 15.3a8.8 8.8 0 0 1-11.3-12A9 9 0 1 0 20 15.3Z",
         paw: "M7 14c2-1 2.6-4.3 5-4.3s3 3.3 5 4.3c3.3 2.4 1.2 6.4-2.2 5.5-2.4-.8-3.2-.8-5.6 0C5.8 20.4 3.7 16.4 7 14ZM4 9a1.4 2 0 1 0 2.8 0A1.4 2 0 1 0 4 9Zm5-4a1.3 2 0 1 0 2.6 0A1.3 2 0 1 0 9 5Zm5 .5a1.3 2 0 1 0 2.6 0 1.3 2 0 1 0-2.6 0Zm4 4a1.3 1.8 0 1 0 2.6 0 1.3 1.8 0 1 0-2.6 0Z",
-        plus: "M12 5v14M5 12h14", close: "m6 6 12 12M18 6 6 18", check: "m4 12 5 5L20 6",
+        plus: "M12 5v14M5 12h14", close: "m7 7 10 10m0-10L7 17", check: "m4 12 5 5L20 6",
         edit: "m4 16 12-12 4 4L8 20l-5 1 1-5ZM13 7l4 4",
         trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14m-8 4v6m4-6v6",
         import: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",
         export: "M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4",
-        inject: "M4 5h6v4H4zM3 14h7v6H3zm10 3h8V7h-7m3-3-3 3 3 3",
+        inject: "m3 6 18-3-7 17-4-7-7-7Zm7 7 7-6",
         stop: "M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z",
         reroll: "M20 4v6h-6m6-1a8 8 0 1 0 .2 6",
         expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
@@ -5976,12 +5966,21 @@
         '<g transform="rotate(32 47 39)"><path fill="#acc6d5" d="M44 20h6v31l-3 8-3-8Z"/><path fill="#fffaf1" d="m44 50 3 9 3-9Z"/><path d="m46 56 1 3 1-3" fill="#674b46"/></g>' +
         '<path fill="#fffaf1" d="M37 45c1-4 4-6 7-4 3 2 1 6-2 8-2 2-4 2-5 1"/>' +
         '</g>';
-    const STUDIO_DESK = '<g stroke="#674b46" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">' +
-        '<g transform="rotate(-8 30 22)"><path fill="#fffaf1" d="M9 7h37v30H9z"/><path fill="#acc6d5" d="M13 12h29v19H13z"/>' +
-        '<path fill="#fffaf1" d="m14 30 9-10 6 6 4-5 8 9Z"/><circle cx="35" cy="17" r="2.5" fill="#dfa6a3" stroke="none"/>' +
-        '<path fill="#dfa6a3" d="m21 5 14 1-1 5-14-1Z"/></g>' +
-        '<path fill="#acc6d5" d="m59 27-6-17 1-5 3 3 7 18Z"/><path fill="#dfa6a3" d="m66 25 6-18 3 1-5 18Z"/>' +
-        '<path fill="#fffaf1" d="m54 23 20-2-2 16-14 1Z"/><path fill="none" d="M9 41h63m-11-13 1 5"/></g>';
+    // 两张页签插画和分区小贴纸共用纸白、可可、豆沙、雾蓝四种画材色。
+    const STUDIO_STICKERS = {
+        inkwell: '<path fill="#acc6d5" d="m9 28 11-3 6 3 2 11q0 3-4 4l-12 1q-4 0-4-4Z"/><path fill="#fffaf1" d="m10 26 11-2 1 4-11 2Zm2 8 10-2 1 6-10 2Z"/><path fill="#dfa6a3" d="M22 31C25 19 32 7 49 5c-1 6-3 9-7 12l-5 1 2 1c-4 6-10 9-17 12Z"/><path fill="none" d="M20 36q8-15 22-25m-9 10 1-5"/><path fill="#acc6d5" d="m49 26 1.4 3.6 3.6 1.3-3.6 1.6L49 36l-1.5-3.5-3.4-1.6 3.4-1.3Z"/>',
+        print: '<g transform="rotate(-11 25 25)"><path fill="#dfa6a3" d="M8 12q0-2 2-2h28q2 0 2 2v27q0 2-2 2H10q-2 0-2-2Z"/></g><g transform="rotate(6 33 23)"><path fill="#fffaf1" d="M16 8q0-2 2-2h29q2 0 2 2v29q0 2-2 2H18q-2 0-2-2Z"/><path fill="#acc6d5" d="M20 11h25v19H20Z"/><path fill="#fffaf1" d="m20 27 7-8q2-2 4 1l3 4 3-3q1-1 3 1l5 5v3H20Z"/><circle cx="39" cy="16" r="2.8" fill="#dfa6a3"/><path fill="none" d="M25 34h10"/></g><path fill="#dfa6a3" d="M47 35q3-4 5-1 3 4-4 8-7-5-4-7 1-2 3 0Z"/>',
+        layers: '<path fill="#acc6d5" d="m3 12 9 4 9-5v4l-9 5-9-4Z"/><path fill="#fffaf1" d="m3 9 9-5 9 4-9 6Z"/><path fill="none" d="m8 9 4-2"/>',
+        style: '<path fill="#dfa6a3" d="M20 13c-2 3-5-1-7 2-1 2 2 4-1 5C5 22 1 14 4 9c3-6 12-7 16-1 1 2 1 4 0 5Z"/><circle fill="#fffaf1" cx="8" cy="10" r="1.4"/><circle fill="#acc6d5" cx="12" cy="7.8" r="1.2"/><circle fill="#fffaf1" cx="16" cy="9" r="1"/>',
+        common: '<path fill="#fffaf1" d="m3 12 7-2 4 7-8 3Z"/><path fill="#acc6d5" d="m11 14 7-3 4 7-8 3Z"/><path fill="#dfa6a3" d="m7 5 7-2 3 7-8 2Z"/>',
+        cardbind: '<path fill="#fffaf1" d="m4 6 9-2 3 14-9 2Z"/><path fill="#dfa6a3" d="m10 5 10 2-2 14-10-2Z"/><path fill="#fffaf1" d="M15 11q2-2 3 0 0 2-4 4-3-3-2-5 2-1 3 1Z"/>',
+        site: '<path fill="#fffaf1" d="M5 10h14v10H5Z"/><path fill="#acc6d5" d="m3 9 4-5h10l4 5q0 4-4 2-3 2-5 0-3 2-5 0-4 2-4-2Z"/><path fill="#dfa6a3" d="M8 20v-5h4v5"/>',
+        sys: '<path fill="#acc6d5" d="M4 8q0-4 5-4h7q5 0 5 5v4q0 4-5 4h-5l-5 4 1-5q-3-1-3-4Z"/><path fill="none" d="M8 10h1m3 0h1m3 0h1"/>',
+        rules: '<path fill="#fffaf1" d="M5 5q0-1 2-1h12v16H7q-2 0-2-2Z"/><path fill="#dfa6a3" d="M8 4h3v16H8Z"/><path fill="none" d="M13 9h4m-4 4h3"/>',
+        anchors: '<path fill="#dfa6a3" d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z"/><circle fill="#fffaf1" cx="12" cy="10" r="2.6"/>',
+        template: '<path fill="#fffaf1" d="M5 4h11l4 4v12H5Z"/><path fill="#acc6d5" d="M15 4v5h5M8 12h4v5H8Z"/><path fill="none" d="M15 13h2m-2 3h2"/>',
+        misc: '<path fill="none" d="M4 8h16M4 16h16"/><circle fill="#dfa6a3" cx="9" cy="8" r="3"/><circle fill="#acc6d5" cx="15" cy="16" r="3"/>'
+    };
     function installStudioIcons() {
         if (document.getElementById("sdg-studio-symbols")) return;
         const sprite = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -5992,7 +5991,10 @@
         sprite.setAttribute("focusable", "false");
         sprite.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
         sprite.innerHTML = '<defs><symbol id="sdg-g-dog" viewBox="0 0 64 64">' + STUDIO_DOG + '</symbol>' +
-            '<symbol id="sdg-g-desk" viewBox="0 0 86 46">' + STUDIO_DESK + '</symbol>' +
+            Object.entries(STUDIO_STICKERS).map(function ([name, shapes]) {
+                const large = name === "inkwell" || name === "print";
+                return '<symbol id="sdg-g-' + name + '" viewBox="' + (large ? '0 0 60 48' : '0 0 24 24') + '"><g stroke="#674b46" stroke-width="' + (large ? '1.65' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">' + shapes + '</g></symbol>';
+            }).join("") +
             Object.entries(STUDIO_PATHS).map(function ([name, path]) {
                 return '<symbol id="sdg-g-' + name + '" viewBox="0 0 24 24"><path d="' + path + '"/></symbol>';
             }).join("") + '</defs>';
@@ -6274,12 +6276,11 @@
         const sysOpts = sysList.map(p => '<option value="' + esc(p.id) + '"' + (p.id === cfg().extActiveSystemPrompt ? " selected" : "") + '>' + esc(p.name) + '</option>').join("");
         return '' +
         '<div id="sdg-panel-head">' +
-            '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>DrawGen · v' + VERSION + '</small></span></span>' +
-            '<span class="sdg-desk-art" aria-hidden="true">' + glyph("desk") + '</span>' +
+            '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>v' + VERSION + '</small></span></span>' +
             '<span class="sdg-head-r">' +
                 '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
                 '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + glyph("paw") + '</button>' +
-                '<input type="checkbox" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + ' title="插件总开关（开启 / 关闭）">' +
+                '<label class="sdg-power-hit" title="插件总开关（开启 / 关闭）"><input type="checkbox" aria-label="插件总开关" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + '></label>' +
                 '<button type="button" id="sdg-panel-close" class="sdg-iconbtn" aria-label="关闭面板" title="关闭面板">' + glyph("close") + '</button>' +
             '</span>' +
         '</div>' +
@@ -6289,18 +6290,18 @@
             '<div id="sdg-status" role="status">就绪</div>' +
 
             /* —— 两个页签卡片：点哪个展开哪个 —— */
-            '<div class="sdg-tabs">' +
-                '<button type="button" class="sdg-tab" data-tab="gen"><span class="sdg-tab-art">' + glyph("gen") + '</span><span>生图</span></button>' +
-                '<button type="button" class="sdg-tab" data-tab="ext"><span class="sdg-tab-art">' + glyph("ext") + '</span><span>提取</span></button>' +
+            '<div class="sdg-tabs" role="group" aria-label="画室页签">' +
+                '<button type="button" class="sdg-tab" data-tab="ext" aria-controls="sdg-pane-ext"><span class="sdg-tab-art">' + glyph("inkwell") + '</span><span>提取</span></button>' +
+                '<button type="button" class="sdg-tab" data-tab="gen" aria-controls="sdg-pane-gen"><span class="sdg-tab-art">' + glyph("print") + '</span><span>生图</span></button>' +
             '</div>' +
             '<div class="sdg-panes">' +
 
                 /* ========== 生图页 ========== */
                 '<section class="sdg-pane" id="sdg-pane-gen">' +
-                    siteRowHTML("gen") +
+                    '<div class="sdg-connections">' + siteRowHTML("gen") +
                     field("API 地址", textInput("sdg-gen-endpoint", "genEndpoint", "https://api.xxx.com/v1")) +
                     field("API Key", textInput("sdg-gen-key", "genKey", "", "password")) +
-                    modelRowHTML("gen") +
+                    modelRowHTML("gen") + '</div>' +
                     field("尺寸", textInput("sdg-grok-size", "grokSize", "1024x1024")) +
                     field("画质 quality", '<select id="sdg-gen-quality">' +
                         '<option value=""' + (!cfg().genQuality ? " selected" : "") + '>（不发送，站点默认）</option>' +
@@ -6344,13 +6345,14 @@
 
                 /* ========== 提取页（工作区在这里） ========== */
                 '<section class="sdg-pane" id="sdg-pane-ext">' +
-                    '<div class="sdg-work">' +
+                    '<div class="sdg-work"><div class="sdg-notepad">' +
                         '<textarea id="sdg-preview" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>' +
                         '<div class="sdg-btns sdg-main-btns">' +
                             '<button type="button" id="sdg-btn-extract" class="sdg-primary">' + glyph("ext") + '提取</button>' +
                             '<button type="button" id="sdg-btn-inject">' + glyph("inject") + '注入</button>' +
                             '<button type="button" id="sdg-btn-generate" class="sdg-primary">' + glyph("gen") + '生图</button>' +
                             '<button type="button" id="sdg-btn-stop" class="sdg-danger">' + glyph("stop") + '停止</button>' +
+                        '</div>' +
                         '</div>' +
                         foldHTML("layers", "分层提取",
                             '<label class="sdg-chk sdg-layered-bar" id="sdg-layered-bar"><span class="sdg-layered-txt">分层提取</span><input type="checkbox" id="sdg-layered"' + (cfg().layered ? " checked" : "") + '></label>' +
@@ -6363,7 +6365,7 @@
                     '</div>' +
 
                     /* —— 各功能分区：点标题收起 / 展开 —— */
-                    foldHTML("style", "画风",
+                    '<div class="sdg-fold-list">' + foldHTML("style", "画风",
                     field("分组", '<select id="sdg-style-group-filter"></select>') +
                     presetRowHTML("style", "画风预设",
                         '<button type="button" id="sdg-style-import" class="sdg-minibtn" title="导入 JSON（画风 / 预设 / 锚点规则）">' + glyph("import") + '</button>' +
@@ -6431,7 +6433,7 @@
                     foldHTML("misc", "其他",
                     chk("sdg-ext-proxy", "extProxy", "走酒馆后端代理") +
                     chk("sdg-retry", "retryOnce", "自动提取失败 10 秒后重试一次") +
-                    field("超时（秒，0 = 不限）", textInput("sdg-timeout", "requestTimeout", "0", "number"))) +
+                    field("超时（秒，0 = 不限）", textInput("sdg-timeout", "requestTimeout", "0", "number"))) + '</div>' +
                 '</section>' +
             '</div>' +
         '</div>';
@@ -6492,7 +6494,7 @@
         qa(".sdg-tab").forEach(function (b) {
             b.addEventListener("click", function () { setTab(b.getAttribute("data-tab")); });
         });
-        setTab(cfg().tab === "ext" ? "ext" : "gen");
+        setTab(cfg().tab === "gen" ? "gen" : "ext");
 
         /* 主按钮 */
         q("#sdg-btn-extract").addEventListener("click", onExtract);
