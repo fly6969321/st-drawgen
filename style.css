@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.51 */
+/* 叽叽画室 · DrawGen v1.8.52 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -189,6 +189,7 @@
     --sdg-blue-ink: #e4f0f5 !important;
     --sdg-blue-soft: #93b7c529 !important;
     --sdg-rose: #c89c9f2e !important;
+    --sdg-gen-fill: #70585f !important;
     --sdg-rose-ink: #ffdbdb !important;
     --sdg-ok: #d5e9ed !important;
     --sdg-err: #f4b6b1 !important;
@@ -224,6 +225,7 @@
     --sdg-blue-ink: #405c67 !important;
     --sdg-blue-soft: #c5dbe664 !important;
     --sdg-rose: #efd3cd7a !important;
+    --sdg-gen-fill: #efd4d1 !important;
     --sdg-rose-ink: #79534f !important;
     --sdg-ok: #496773 !important;
     --sdg-err: #8a4547 !important;
@@ -297,7 +299,7 @@
     justify-content: space-between !important;
     gap: 6px !important;
     padding: 7px 10px !important;
-    background: var(--sdg-rose) !important;
+    background: var(--sdg-gen-fill) !important;
     border-bottom: 1px solid var(--sdg-line) !important;
     cursor: move !important;
     touch-action: none !important;
@@ -526,7 +528,7 @@
     flex: none !important;
 }
 .sdg-tab {
-    --sdg-tab-tint: var(--sdg-rose) !important;
+    --sdg-tab-tint: var(--sdg-gen-fill) !important;
     --sdg-tab-ink: var(--sdg-rose-ink) !important;
     --sdg-tab-line: var(--sdg-blush) !important;
     display: inline-flex !important;
