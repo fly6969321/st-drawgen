@@ -667,3 +667,75 @@ test('提取用完输出额度时保留部分正文并在面板标出截断', as
         assert.match(w.document.querySelector('#sdg-status').textContent, /输出上限/);
     }
 });
+
+test('直连提取保留分段正文和结束原因，详情只显示当前请求的统计与分层正文', async t => {
+    const mes = '剧情开头'.repeat(2300) + '最后一格。';
+    const { w, debug } = fixture(t, {
+        sdgBuiltinSeeded17: true, extEndpoint: 'https://extract.test/v1', extModel: 'model-a',
+        extProxy: false, extKey: 'private-key', layered: true, extRules: '分四格。', extAnchors: '角色外貌',
+    }, [msgWithSwipes(mes)]);
+    const first = '<camera>Wide.</camera>';
+    const last = '<pose>Waving.</pose>';
+    const calls = [];
+    w.fetch = async (url, options) => {
+        calls.push({ url, body: JSON.parse(options.body) });
+        return { ok: true, text: async () => JSON.stringify({
+            model: 'model-b', choices: [{ message: { content: first }, finish_reason: 'stop' }],
+            responseContent: { parts: [{ text: 'internal', thought: true }, { text: first }, { text: last }] },
+            usage: { prompt_tokens: 1234, completion_tokens: 52 },
+        }) };
+    };
+    await debug.runExtract(mes, '', { targetIdx: 0 });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'https://extract.test/v1/chat/completions');
+    const body = calls[0].body;
+    assert.deepEqual(Object.keys(body).sort(), ['messages', 'model', 'stream', 'temperature']);
+    assert.equal(body.model, 'model-a');
+    assert.equal(body.stream, false);
+    const prompt = body.messages[1].content;
+    for (const part of ['分四格。', '角色外貌', '最后一格。', '<camera>', '<pose>']) assert.ok(prompt.includes(part));
+    const $ = sel => w.document.querySelector(sel);
+    assert.equal($('#sdg-preview').value, 'Wide. Waving.');
+    $('.sdg-grip[data-target="sdg-preview"]').click();
+    const details = $('.sdg-extract-info').textContent;
+    for (const item of ['model-a', 'model-b', 'stop', '9000', '1234', '52', '空白层']) assert.ok(details.includes(item));
+    assert.doesNotMatch(details, /private-key|internal|剧情开头|角色外貌|分四格/);
+    assert.equal($('.sdg-extract-original div').textContent, first + '\n' + last);
+});
+
+test('直连站点返回流式片段时，等整条正文到齐再交给分层解析，漏尾时提示中断', async t => {
+    const { w, debug } = fixture(t, { sdgBuiltinSeeded17: true, extEndpoint: 'https://extract.test', extModel: 'model' });
+    const chunks = ['<came', 'ra>Panel 1 ', 'and Panel 4.</camera>'].map(content =>
+        'data: ' + JSON.stringify({ choices: [{ delta: { content } }] }));
+    w.fetch = async () => ({ ok: true, text: async () => chunks.join('\n\n') });
+    await assert.rejects(debug.callSubAI('场景'), /中断/);
+    chunks.push('data: {"choices":[{"delta":{},"finish_reason":"length"}]}', 'data: [DONE]');
+    const info = {};
+    assert.equal(await debug.callSubAI('场景', '', null, info), '<camera>Panel 1 and Panel 4.</camera>');
+    assert.equal(info.outputLimited, true);
+});
+
+test('连续分层提取区分送去参考的旧层和实际沿用的旧层', async t => {
+    const mes = '同一座车站，列车已经出发。';
+    const { w, debug } = fixture(t, {
+        sdgBuiltinSeeded17: true, extEndpoint: 'https://extract.test/v1', extModel: 'model', layered: true,
+    }, [msgWithSwipes(mes)]);
+    const sent = [];
+    w.fetch = async (url, options) => {
+        sent.push(JSON.parse(options.body).messages[1].content);
+        const content = sent.length === 1
+            ? '<env>Station.</env><mood>Sunrise.</mood><outfit>Coat.</outfit>'
+            : '<env>NO_CHANGE</env><mood>Cloudy.</mood><outfit>NO_CHANGE</outfit>';
+        return { ok: true, text: async () => JSON.stringify({ choices: [{ message: { content } }] }) };
+    };
+    await debug.runExtract(mes, '', { targetIdx: 0 });
+    await debug.runExtract(mes, '', { targetIdx: 0 });
+    assert.doesNotMatch(sent[0], /Station\./);
+    assert.match(sent[1], /Station\.[\s\S]+Sunrise\.[\s\S]+Coat\./);
+    const $ = sel => w.document.querySelector(sel);
+    assert.equal($('#sdg-preview').value, 'Station. Cloudy. Coat.');
+    $('.sdg-grip[data-target="sdg-preview"]').click();
+    const report = $('.sdg-extract-stats').textContent;
+    assert.match(report, /发送时参考\s+环境、氛围、服装/);
+    assert.match(report, /沿用旧值\s+环境、服装/);
+});

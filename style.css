@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.58 */
+/* 叽叽画室 · DrawGen v1.8.59 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -392,7 +392,7 @@
     border: solid var(--sdg-blush) !important;
     border-width: 0 0 0 2px !important;
     border-radius: 0 !important;
-    padding: 4px 9px !important;
+    padding: 4px 39px 4px 9px !important;
     font: 400 13px/24px var(--sdg-font) !important;
     color: var(--sdg-fg) !important;
 }
@@ -1039,6 +1039,18 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 .sdg-grip svg { width: 13px !important; height: 13px !important; display: block !important; }
 .sdg-grip:hover { opacity: 1 !important; color: var(--sdg-fg) !important; background: var(--sdg-line) !important; }
+.sdg-notepad .sdg-grip {
+    top: 3px !important;
+    bottom: auto !important;
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 9px !important;
+    border-color: var(--sdg-blue) !important;
+    color: var(--sdg-blue-ink) !important;
+    background: var(--sdg-blue-soft) !important;
+}
+.sdg-notepad .sdg-grip:hover { background: var(--sdg-blue) !important; }
+.sdg-notepad .sdg-grip svg { width: 17px !important; height: 17px !important; }
 
 #sdg-editor {
     position: fixed !important;
@@ -1059,7 +1071,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     flex: 0 0 auto !important;
     display: flex !important;
     flex-direction: column !important;
-    background: var(--sdg-standalone) !important;
+    background: var(--sdg-option) !important;
     color: var(--sdg-fg) !important;
     border: 1px solid var(--sdg-line) !important;
     border-radius: 16px !important;
@@ -1082,8 +1094,31 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     font-size: 16px !important; line-height: 1 !important; cursor: pointer !important; padding: 4px 8px !important; border-radius: 6px !important;
 }
 #sdg-editor .sdg-editor-x:hover { background: var(--sdg-accent-soft) !important; }
+#sdg-editor .sdg-extract-info[hidden], #sdg-editor .sdg-extract-original[hidden] { display: none !important; }
+#sdg-editor .sdg-extract-info {
+    flex: none !important;
+    max-height: 38% !important;
+    overflow: auto !important;
+    overscroll-behavior: contain !important;
+    background: var(--sdg-bg2) !important;
+    border-bottom: 1px solid var(--sdg-line) !important;
+    color: var(--sdg-fg2) !important;
+    font-size: 12px !important;
+    line-height: 1.7 !important;
+}
+#sdg-editor .sdg-extract-info summary {
+    cursor: pointer !important;
+    color: var(--sdg-blue-ink) !important;
+    padding: 6px 14px !important;
+}
+#sdg-editor .sdg-extract-info div {
+    padding: 0 14px 7px !important;
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere !important;
+}
 #sdg-editor .sdg-editor-ta {
     flex: 1 1 auto !important;
+    min-height: 0 !important;
     width: 100% !important;
     margin: 0 !important;
     border: none !important;
@@ -1095,7 +1130,10 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     line-height: 26px !important;
     resize: none !important;
 }
-#sdg-editor .sdg-editor-ta:focus-visible { outline-offset: -3px !important; }
+#sdg-editor .sdg-editor-ta:focus-visible {
+    outline: 1px solid var(--sdg-blue) !important;
+    outline-offset: -1px !important;
+}
 #sdg-editor .sdg-editor-foot {
     display: flex !important;
     align-items: center !important;
@@ -1128,6 +1166,9 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 @media (max-width: 720px) {
     #sdg-editor .sdg-editor-card { width: 96vw !important; }
+    #sdg-editor .sdg-editor-hint { display: none !important; }
+    #sdg-editor .sdg-editor-foot { justify-content: flex-end !important; }
+    #sdg-editor .sdg-editor-ta { font-size: 16px !important; }
 }
 }
 

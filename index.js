@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.58
+ *  叽叽画室 · DrawGen v1.8.59
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.58";
+    const VERSION = "1.8.59";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1363,6 +1363,7 @@
         ];
 
     let currentDesc = "", currentIdx = -1, processing = false, initialized = false;
+    let previewReport = null;
     let extractEpoch = 0, stopEpoch = 0;
     const extAborts = new Set();
     /* 在飞的生图控制器。并发是真会发生的（主模型自己写标记那条路是串行循环，
@@ -1823,9 +1824,13 @@
     }
     /* 发提取请求：按选中的档案交给酒馆给扩展留的接口发（ConnectionManagerRequestService.sendRequest）。
        要原始应答（extractData 关），回成和 fetch 一样的形状，后面的解析不用分叉 */
-    async function tavernSend(messages, temperature, signal) {
+    async function tavernSend(messages, temperature, signal, info) {
         const c = cfg(), p = tavernTarget();
         const override = { model: String(c.tvModel || "").trim() || p.model, temperature: temperature, stream: false, max_tokens: undefined };
+        if (info) {
+            info.route = "酒馆 API";
+            info.requestModel = override.model;
+        }
         if (TAVERN_AUTO_EFFORT.indexOf(p.source) >= 0) override.reasoning_effort = "auto";
         /* Claude 官方接口必须给输出上限；32000 是酒馆 Claude 下拉里每个模型都收得下的数 */
         if (p.source === "claude") override.max_tokens = 32000;
@@ -2806,10 +2811,15 @@
         const e = q("#sdg-status");
         if (e) { e.textContent = t; setCss(e, "color", color || ""); }
     }
-    function setPreview(t) {
+    function setPreview(t, report = null) {
         const e = q("#sdg-preview");
         if (e) e.value = String(t || "");
         currentDesc = String(t || "");
+        previewReport = report;
+    }
+    function previewDescription() {
+        const preview = q("#sdg-preview");
+        return preview ? preview.value : currentDesc;
     }
 
     /* ============================================================
@@ -2843,7 +2853,7 @@
         const lk = cfg().layerLocks;
         return (lk && typeof lk === "object") ? lk : {};
     }
-    /* 上一楼的层：优先当前五框（用户可能手改过），否则从 idx 往前找楼层记录 */
+    /* 上一轮的层：优先当前六框（用户可能手改过），否则从 idx 往前找楼层记录 */
     function prevLayers(idx) {
         const boxes = layerBoxValues();
         if (anyLayer(boxes)) return boxes;
@@ -2857,7 +2867,7 @@
         } catch (e) {}
         return null;
     }
-    /* 给副AI的分层合同：五个标签 + 锁定层 + 可沿用层 */
+    /* 六个标签 + 锁定层 + 可沿用层 */
     function layerContract(prev, locks) {
         const lines = [
             "任务：把正文拆成六层英文生图描述，按下面六个标签分节输出。标签外不要写任何东西；不要解释；不要标题；不要代码块；不要中文。",
@@ -2938,11 +2948,11 @@
             .filter(Boolean)
             .join(" ");
     }
-    /* 注入/重注入时该用哪套层：开了分层且框有效才用 */
+    /* 总描述一旦手改，分层框就不能再替它填模板。改回原文或重新编辑各层后可继续用分层。 */
     function activeLayersForInject() {
         if (!cfg().layered || !layersFresh) return null;
         const b = layerBoxValues();
-        return anyLayer(b) ? b : null;
+        return anyLayer(b) && joinLayers(b) === previewDescription().trim() ? b : null;
     }
 
     /* ============================================================
@@ -2995,6 +3005,10 @@
         const has = TPL_PH_RE.test(tpl);
         TPL_PH_RE.lastIndex = 0;
         if (!has) return tpl + desc;
+        if (!anyLayer(layers) && !tpl.includes("{Description}")) {
+            // 只有分层占位符时，和画风模板一样把整段描述填到分层区域。
+            return buildStyleCore(tpl, desc, null);
+        }
         return fillTemplate(tpl, templateVals(tpl, desc, layers));
     }
     /* 按用户模板 + 内置模板剥掉楼里注入的生图块 */
@@ -3324,8 +3338,7 @@
         let p = { desc: "", layers: null };
         const previewFirst = !opts.preferRecord && (idx === currentIdx || currentIdx < 0);
         if (previewFirst) {
-            const pv = q("#sdg-preview");
-            p.desc = (pv && pv.value) || currentDesc;
+            p.desc = previewDescription();
             p.layers = activeLayersForInject();
         }
         if (!p.desc) {
@@ -3541,7 +3554,7 @@
         if (parts.length > 0) return parts.join("\n\n");
         return text;
     }
-    function trimSourceText(text) {
+    function trimSourceText(text, info) {
         text = extractContentText(text);
         /* 只把正文送给提取模型：剥掉本插件自己注入的生图块（image###…### / 模板块 / <draw>…</draw>，
            那是上一轮的产物不是剧情）和内嵌 base64 图（动辄几万字符，白烧 prefill 还拖慢首字） */
@@ -3550,6 +3563,10 @@
         text = text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+/g, "");
         /* 取末尾片段，留下的始终是最新剧情 */
         const maxLen = 9000;
+        if (info) {
+            info.sourceChars = Math.min(text.length, maxLen);
+            info.omittedChars = Math.max(0, text.length - maxLen);
+        }
         if (text.length > maxLen) {
             text = text.slice(text.length - maxLen);
             text = "【注意：以下为正文末尾片段，前文已省略】\n" + text;
@@ -3557,7 +3574,7 @@
         return text;
     }
 
-    function buildVisionUserPrompt(text, supplement, layerOpts) {
+    function buildVisionUserPrompt(text, supplement, layerOpts, info) {
         const c = cfg();
         let user = "";
         const anchors = String(c.extAnchors || "").trim();
@@ -3566,8 +3583,12 @@
             user += "【角色外貌锚点】\n" + anchors + "\n\n";
         }
         const rules = String(c.extRules || "").trim();
+        if (info) {
+            info.ruleChars = rules.length;
+            info.anchorChars = anchors.length;
+        }
         if (rules) user += "【提取规则】\n" + rules + "\n\n";
-        user += "【正文内容】\n" + trimSourceText(text);
+        user += "【正文内容】\n" + trimSourceText(text, info);
         if (supplement) user += "\n\n【补充指令】\n" + supplement;
         if (layerOpts) {
             user += "\n\n" + layerContract(layerOpts.prev, layerOpts.locks);
@@ -3579,55 +3600,43 @@
         return user;
     }
 
+    function responsePartText(part) {
+        if (typeof part === "string") return part;
+        if (!part || part.thought || (part.type && !["text", "output_text"].includes(part.type))) return "";
+        if (typeof part.text === "string") return part.text;
+        return typeof part.content === "string" ? part.content : "";
+    }
+    function responseText(content) {
+        if (Array.isArray(content)) return content.map(responsePartText).filter(Boolean).join("\n").trim();
+        return responsePartText(content).trim();
+    }
     function parseChatResponse(data) {
         if (!data) return "";
-        if (data.choices && data.choices[0]) {
-            const ch = data.choices[0];
-            if (ch.message) {
-                const msg = ch.message;
-                if (typeof msg.content === "string" && msg.content.trim()) return msg.content.trim();
-                if (msg.content && Array.isArray(msg.content)) {
-                    const parts = [];
-                    msg.content.forEach(function (part) {
-                        if (!part) return;
-                        if (typeof part === "string") parts.push(part);
-                        else if (part.text) parts.push(part.text);
-                        else if (part.content) parts.push(part.content);
-                    });
-                    if (parts.join("").trim()) return parts.join("\n").trim();
-                }
-                if (msg.text) return String(msg.text).trim();
-            }
-            if (ch.text) return String(ch.text).trim();
-            if (ch.delta && ch.delta.content) return String(ch.delta.content).trim();
-        }
-        if (Array.isArray(data.content)) {
-            const blocks = [];
-            for (const part of data.content) {
-                if (typeof part === "string") blocks.push(part);
-                else if (part && (!part.type || part.type === "text" || part.type === "output_text") && typeof part.text === "string") blocks.push(part.text);
-            }
-            const text = blocks.join("\n").trim();
-            if (text) return text;
-        }
-        if (data.response) return String(data.response).trim();
-        if (data.text) return String(data.text).trim();
-        if (data.output_text) return String(data.output_text).trim();
-        return "";
+        const ch = data.choices?.[0];
+        const text = responseText(ch?.message?.content) || responseText(ch?.message?.text) ||
+            responseText(ch?.text) || responseText(ch?.delta?.content);
+        // 部分兼容接口同时返回简化的首段和完整的 Gemini parts。只补同一答案的后续段落。
+        const parts = data.responseContent?.parts || data.candidates?.[0]?.content?.parts;
+        const full = responseText(parts);
+        if (full && full.startsWith(text)) return full;
+        return text || responseText(data.content) || responseText(data.response) ||
+            responseText(data.text) || responseText(data.output_text);
     }
 
-    function sendExtractionRequest(body, signal) {
+    function sendExtractionRequest(body, signal, info) {
         const c = cfg();
-        let url, headers, reqBody;
+        let url, headers, reqBody, route;
         if (isVertexExt()) {
             /* Vertex 直连：发给酒馆自己的 Vertex 通道，和主聊天选 Google Vertex AI 时是同一条路 */
+            route = "Vertex";
             url = "/api/backends/chat-completions/generate";
             headers = ctx().getRequestHeaders();
             reqBody = vertexRequestBody(body.messages, body.temperature);
         } else if (isTavernExt()) {
             /* 酒馆 API：按选中的连接档案，交给酒馆给扩展留的接口发（它再转给酒馆后端） */
-            return tavernSend(body.messages, body.temperature, signal);
+            return tavernSend(body.messages, body.temperature, signal, info);
         } else if (c.extProxy && ctx() && typeof ctx().getRequestHeaders === "function") {
+            route = "酒馆代理";
             url = "/api/backends/chat-completions/generate";
             headers = ctx().getRequestHeaders();
             reqBody = {
@@ -3637,12 +3646,17 @@
                 ...body
             };
         } else {
+            route = "OpenAI 兼容直连";
             url = buildChatUrl(c.extEndpoint);
             headers = { "Content-Type": "application/json" };
             if (c.extKey) headers["Authorization"] = "Bearer " + c.extKey;
             reqBody = body;
         }
 
+        if (info) {
+            info.route = route;
+            info.requestModel = reqBody.model;
+        }
         const fetchOptions = { method: "POST", headers: headers, body: JSON.stringify(reqBody) };
         if (signal) fetchOptions.signal = signal;
         return fetchWithTimeout(url, fetchOptions, Number(c.requestTimeout || 0) * 1000);
@@ -3673,7 +3687,7 @@
             model: c.extModel,
             messages: [
                 { role: "system", content: systemPrompt },
-                { role: "user", content: buildVisionUserPrompt(text, supplement || "", layerOpts) }
+                { role: "user", content: buildVisionUserPrompt(text, supplement || "", layerOpts, responseInfo) }
             ],
             temperature: 0.4,
             stream: false
@@ -3682,10 +3696,15 @@
                （退去读 reasoning_content 当提示词）或直接「无法解析响应」。 */
         };
 
+        if (responseInfo) {
+            responseInfo.systemChars = systemPrompt.length;
+            responseInfo.requestChars = systemPrompt.length + body.messages[1].content.length;
+        }
+        const started = Date.now();
         extAborts.add(abortReq);
         let res, raw;
         try {
-            res = await sendExtractionRequest(body, abortReq.controller && abortReq.controller.signal);
+            res = await sendExtractionRequest(body, abortReq.controller && abortReq.controller.signal, responseInfo);
             raw = await res.text();
         } catch (e) {
             if (abortReq.userAborted) {
@@ -3701,12 +3720,22 @@
 
         if (!res.ok) throw new Error(vertex ? vertexErrorText(res.status, raw) : "API " + res.status + "：" + raw.slice(0, 220));
 
-        const data = safeJson(raw, null);
+        let data = safeJson(raw, null);
+        if (!data && /^\s*data:/m.test(raw)) data = collectOpenAIStream(raw, true);
         if (!data) throw new Error("API 返回不是 JSON：" + raw.slice(0, 180));
-
         const choice = data.choices && data.choices[0];
-        const outputLimited = (choice && choice.finish_reason === "length") || data.stop_reason === "max_tokens";
-        if (responseInfo) responseInfo.outputLimited = outputLimited;
+        const finish = choice?.finish_reason || data.stop_reason || data.candidates?.[0]?.finishReason;
+        // 兼容接口的 finish_reason=length 和原生接口的 MAX_TOKENS 都表示输出被截断。
+        const outputLimited = /^(length|max_tokens|max_output_tokens)$/i.test(finish) || data.stop_reason === "max_tokens";
+        if (responseInfo) {
+            responseInfo.elapsed = Date.now() - started;
+            responseInfo.outputLimited = outputLimited;
+            responseInfo.finish = finish;
+            responseInfo.responseModel = data.model || data.modelVersion;
+            responseInfo.inputTokens = data.usage?.prompt_tokens ?? data.usageMetadata?.promptTokenCount;
+            responseInfo.outputTokens = data.usage?.completion_tokens ?? data.usageMetadata?.candidatesTokenCount;
+            responseInfo.thinkingTokens = data.usage?.completion_tokens_details?.reasoning_tokens ?? data.usageMetadata?.thoughtsTokenCount;
+        }
         const out = parseChatResponse(data);
         if (out) return out;
         /* 谷歌没给正文（被拦 / 空回复）时，酒馆后端回的是 200 + error.message */
@@ -3714,8 +3743,11 @@
 
         const message = choice && choice.message;
         const hadReasoning = message && (String(message.reasoning_content || "").trim() || String(message.reasoning || "").trim());
-        if (outputLimited) throw new Error("提取接口已达到输出上限，但没有返回正文（" + (data.stop_reason === "max_tokens" ? "stop_reason=max_tokens" : "finish_reason=length") + "）。");
-        if (hadReasoning) throw new Error("模型只输出了思考内容、没给正文。换个不思考的模型试试。原始返回：" + raw.slice(0, 160));
+        if (outputLimited) {
+            const reason = data.stop_reason === "max_tokens" ? "stop_reason=max_tokens" : "finish_reason=" + finish;
+            throw new Error("提取接口已达到输出上限，但没有返回正文（" + reason + "）。");
+        }
+        if (hadReasoning) throw new Error("模型只输出了思考内容、没给正文。换个不思考的模型试试。");
         throw new Error("无法解析响应：" + raw.slice(0, 220));
     }
 
@@ -3733,7 +3765,10 @@
                 throw new Error("无法解析响应 JSON: " + e.message + "; 原始响应: " + text.slice(0, 500));
             }
         }
-        log("检测到 SSE 流式响应，开始聚合 chunk");
+        return collectOpenAIStream(text, false);
+    }
+    function collectOpenAIStream(text, extracting) {
+        let done = false;
         let aggregatedContentText = "";
         const aggregatedContentParts = [];
         let aggregatedReasoningText = "";
@@ -3745,16 +3780,24 @@
             if (!line || line.startsWith(":")) continue;
             if (!line.startsWith("data:")) continue;
             const payload = line.slice(5).trim();
-            if (!payload || payload === "[DONE]") continue;
+            if (payload === "[DONE]") { done = true; continue; }
+            if (!payload) continue;
             let chunk;
-            try { chunk = JSON.parse(payload); } catch (e) { continue; }
+            try { chunk = JSON.parse(payload); } catch (e) {
+                if (extracting) throw new Error("提取站点返回的流式片段不完整");
+                continue;
+            }
+            if (extracting && chunk.error) throw new Error("提取站点报告流式请求失败");
             if (chunk.id && !id) id = chunk.id;
             if (chunk.model && !model) model = chunk.model;
             if (chunk.usage) usage = chunk.usage;
             const choice = chunk.choices && chunk.choices[0];
             if (!choice) continue;
             const delta = choice.delta || choice.message || {};
-            if (typeof delta.content === "string") aggregatedContentText += delta.content;
+            if (extracting) {
+                const content = delta.content ?? choice.text;
+                aggregatedContentText += Array.isArray(content) ? content.map(responsePartText).join("") : responsePartText(content);
+            } else if (typeof delta.content === "string") aggregatedContentText += delta.content;
             else if (Array.isArray(delta.content)) {
                 for (const item of delta.content) {
                     if (item && item.type === "text" && typeof item.text === "string") aggregatedContentText += item.text;
@@ -3766,6 +3809,7 @@
             if (rd && Array.isArray(rd.images)) { for (const img of rd.images) aggregatedImages.push(img); }
             if (choice.finish_reason) finishReason = choice.finish_reason;
         }
+        if (extracting && !done && !finishReason) throw new Error("提取站点的流式返回中断，未收到结束标记");
         let messageContent;
         if (aggregatedContentParts.length > 0) {
             messageContent = [...aggregatedContentParts];
@@ -3776,7 +3820,7 @@
         const message = { role: "assistant", content: messageContent };
         if (aggregatedReasoningText) message.reasoning_content = aggregatedReasoningText;
         if (aggregatedImages.length > 0) message.reasoning_details = { images: aggregatedImages };
-        return { id, object: "chat.completion", model, choices: [{ index: 0, message, finish_reason: finishReason || "stop" }], usage: usage || undefined };
+        return { id, object: "chat.completion", model, choices: [{ index: 0, message, finish_reason: finishReason || (extracting ? null : "stop") }], usage: usage || undefined };
     }
 
     function blobToDataURL(blob) {
@@ -5543,13 +5587,13 @@
                     setLayerBoxes(layers);
                     layersFresh = true;
                     desc = joinLayers(layers);
-                    /* 模型说「沿用」但其实没有旧值可沿用时，那层会是空的 —— 别静默丢掉 */
-                    const wiped = LAYERS.filter(function (l) {
-                        return isNoChange(parsed[l]) && !String(layers[l] || "").trim();
-                    });
-                    if (wiped.length) {
-                        setStatus("分层提取完成（" + wiped.map(function (l) { return LAYER_LABEL[l] || l; }).join("/") + " 没内容）", C_WARN);
-                        log("这些层模型回了 NO_CHANGE 但没有旧值可沿用:", wiped.join(","));
+                    const missing = LAYERS.filter(l => !layers[l]).map(l => LAYER_LABEL[l]);
+                    const reused = LAYERS.filter(l => layers[l] && (isNoChange(parsed[l]) ||
+                        (layerOpts.locks[l] && layerOpts.prev?.[l]))).map(l => LAYER_LABEL[l]);
+                    responseInfo.missing = missing;
+                    responseInfo.reused = reused;
+                    if (missing.length) {
+                        setStatus("分层提取完成（" + missing.join("/") + " 没内容）", C_WARN);
                     } else setStatus("分层提取完成", C_OK);
                 } else {
                     layersFresh = false;
@@ -5559,7 +5603,15 @@
                 layersFresh = false;
                 setStatus("提取完成", C_OK);
             }
-            setPreview(desc);
+            // 只随当前预览保留统计和分层前的正文，不把请求头、密钥或聊天内容写入诊断。
+            responseInfo.returnedChars = raw.length;
+            responseInfo.previewChars = desc.length;
+            responseInfo.original = layered ? raw : "";
+            if (layerOpts?.prev) {
+                responseInfo.references = LAYERS.filter(l => layerOpts.prev[l] &&
+                    (layerOpts.locks[l] || LAYER_INHERIT[l])).map(l => LAYER_LABEL[l]);
+            }
+            setPreview(desc, responseInfo);
             if (responseInfo.outputLimited) {
                 const warning = "提取接口已达到输出上限，当前显示已返回的部分内容。";
                 setStatus(warning, C_WARN);
@@ -5983,16 +6035,15 @@
     function onInject() {
         if (currentIdx < 0) { setStatus("没有目标楼层，先提取一次", C_ERR); return; }
         try {
-            const pv = q("#sdg-preview");
-            const desc = (pv && pv.value) || currentDesc;
+            const desc = previewDescription();
             const result = injectDescToMessage(desc, currentIdx, activeLayersForInject());
             if (result && result.injected) setStatus("已注入 ✓", C_OK);
             else setStatus("已存在相同注入，跳过", C_OK);
         } catch (e) { console.error(LOG, e); setStatus("注入失败: " + e.message, C_ERR); }
     }
     async function onGenerate() {
-        const pv = q("#sdg-preview");
-        const desc = (pv && pv.value) || currentDesc;
+        const desc = previewDescription();
+        if (!desc.trim() && currentDesc) { setStatus("请先填写生图描述", C_WARN); return; }
         try {
             let idx = currentIdx;
             if (idx < 0) idx = lastAiIdx();
@@ -6237,14 +6288,15 @@
     function textArea(id, key, rows, ph) {
         return '<textarea id="' + id + '" rows="' + (rows || 2) + '"' + (ph ? ' placeholder="' + esc(ph) + '"' : "") + '>' + esc(cfg()[key]) + '</textarea>';
     }
-    /* 带“放大编辑”的多行字段：不打开时就是原来的小文本框，点右下角对角图标在大面板里编辑 */
+    function expandableTextArea(id, label, html) {
+        return '<div class="sdg-bigwrap">' + html +
+            '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) +
+            '" title="放大编辑" aria-label="放大编辑' + esc(label) + '" aria-haspopup="dialog">' + glyph("expand") + '</button></div>';
+    }
     function bigField(id, key, rows, ph, label) {
         return '<div class="sdg-field sdg-bigfield">' +
             '<label>' + label + '</label>' +
-            '<div class="sdg-bigwrap">' +
-                textArea(id, key, rows, ph) +
-                '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) + '" title="在大面板里编辑">' + glyph("expand") + '</button>' +
-            '</div>' +
+            expandableTextArea(id, label, textArea(id, key, rows, ph)) +
         '</div>';
     }
     function fireChange(el) {   /* 写回后触发原有 input/change 保存逻辑，兼容老内核 */
@@ -6261,6 +6313,38 @@
         const vh = (vv && vv.height) || document.documentElement.clientHeight || window.innerHeight || 0;
         return { vw: vw, vh: vh, ot: (vv && vv.offsetTop) || 0, ol: (vv && vv.offsetLeft) || 0 };
     }
+    function showExtractionReport(mask, info) {
+        const box = mask.querySelector(".sdg-extract-info");
+        const original = box.querySelector(".sdg-extract-original");
+        box.open = false;
+        box.hidden = !info;
+        original.open = false;
+        if (!info) return;
+        const seconds = (info.elapsed / 1000).toFixed(2);
+        box.querySelector("summary").textContent = "提取详情 · " + seconds + " 秒 · 返回 " + info.returnedChars + " 字符";
+        const rows = [
+            info.route + " · " + (info.original ? "分层提取" : "整段提取"),
+            "请求模型　" + info.requestModel,
+            "站点报告　" + (info.responseModel || "未提供模型名"),
+            "请求共 " + info.requestChars + " 字符（含格式要求）",
+            "系统 " + info.systemChars + " · 规则 " + info.ruleChars + " · 锚点 " + info.anchorChars + " · 正文 " + info.sourceChars,
+            "结束原因　" + (info.finish || "未提供") + (info.outputLimited ? "（达到输出上限）" : ""),
+            "提取时预览　" + info.previewChars + " 字符"
+        ];
+        if (info.omittedChars) rows.push("正文前部已省略 " + info.omittedChars + " 字符");
+        if (info.inputTokens != null || info.outputTokens != null) {
+            rows.push("Token　输入 " + (info.inputTokens ?? "未知") + " · 输出 " + (info.outputTokens ?? "未知"));
+        }
+        if (info.thinkingTokens != null) rows.push("思考 Token　" + info.thinkingTokens);
+        if (info.references?.length) rows.push("发送时参考　" + info.references.join("、"));
+        if (info.reused?.length) rows.push("沿用旧值　" + info.reused.join("、"));
+        if (info.missing?.length) rows.push("空白层　" + info.missing.join("、"));
+        if (info.original && !info.missing) rows.push("未识别分层标签，按整段显示");
+        box.querySelector(".sdg-extract-stats").textContent = rows.join("\n");
+        original.hidden = !info.original;
+        original.querySelector("div").textContent = info.original;
+        box.scrollTop = 0;
+    }
     /* 通用大编辑面板：把小 textarea 放到大面板里编辑，保存即回填并走原保存逻辑。
        遮罩与卡片都按可视视口像素定位，手机上稳定居中、不被状态栏/地址栏裁掉 */
     function openBigEditor(target, title) {
@@ -6270,10 +6354,12 @@
             mask = document.createElement("div");
             mask.id = "sdg-editor";
             mask.innerHTML =
-                '<div class="sdg-editor-card">' +
-                    '<div class="sdg-editor-head"><span class="sdg-editor-label">' + glyph("edit") + '<span class="sdg-editor-title"></span></span>' +
+                '<div class="sdg-editor-card" role="dialog" aria-labelledby="sdg-editor-title">' +
+                    '<div class="sdg-editor-head"><span class="sdg-editor-label">' + glyph("edit") + '<span class="sdg-editor-title" id="sdg-editor-title"></span></span>' +
                         '<button type="button" class="sdg-editor-x" title="关闭（Esc）" aria-label="关闭编辑器">' + glyph("close") + '</button></div>' +
-                    '<textarea class="sdg-editor-ta" spellcheck="false"></textarea>' +
+                    '<details class="sdg-extract-info" hidden><summary></summary><div class="sdg-extract-stats"></div>' +
+                        '<details class="sdg-extract-original"><summary>查看分层原文</summary><div></div></details></details>' +
+                    '<textarea class="sdg-editor-ta" aria-labelledby="sdg-editor-title" spellcheck="false"></textarea>' +
                     '<div class="sdg-editor-foot"><span class="sdg-editor-hint">Ctrl+Enter 保存 · Esc 取消</span>' +
                         '<span class="sdg-editor-btns">' +
                             '<button type="button" class="sdg-editor-cancel">取消</button>' +
@@ -6283,10 +6369,24 @@
             document.body.appendChild(mask);
             const ta = mask.querySelector(".sdg-editor-ta");
             const card = mask.querySelector(".sdg-editor-card");
-            const close = function () { setCss(mask, "display", "none"); };
+            const close = function () {
+                setCss(mask, "display", "none");
+                if (mask.__floor) ta.value = "";
+                mask.__target = null;
+                mask.__floor = null;
+                mask.__initial = "";
+                mask.querySelector(".sdg-extract-original div").textContent = "";
+                if (mask.__opener) mask.__opener.focus({ preventScroll: true });
+            };
             const save = function () {
                 const tg = mask.__target;
-                if (tg) { tg.value = ta.value; fireChange(tg); }
+                if (!tg) return;
+                if (mask.__floor && (tg.value !== mask.__initial || currentIdx !== mask.__floor.idx || !floorTargetMatches(mask.__floor))) {
+                    mask.querySelector(".sdg-editor-title").textContent = "结果已更新，请复制修改后重新打开";
+                    return;
+                }
+                tg.value = ta.value;
+                fireChange(tg);
                 close();
             };
             /* 按可视视口像素定位遮罩和卡片：居中且永远收在可视区内 */
@@ -6312,9 +6412,10 @@
             mask.querySelector(".sdg-editor-cancel").addEventListener("click", close);
             mask.querySelector(".sdg-editor-save").addEventListener("click", save);
             mask.addEventListener("click", function (e) { if (e.target === mask) close(); });
-            ta.addEventListener("keydown", function (e) {
-                if (e.key === "Escape") { e.preventDefault(); close(); }
-                else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); save(); }
+            mask.addEventListener("keydown", function (e) {
+                if (e.isComposing) return;
+                if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+                else if (e.target === ta && (e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); save(); }
             });
             try {
                 if (window.visualViewport) {
@@ -6325,14 +6426,24 @@
             } catch (e) {}
             mask.__ta = ta;
         }
+        const preview = target.id === "sdg-preview";
         mask.__target = target;
+        mask.__opener = document.activeElement;
+        mask.__initial = target.value;
+        mask.__floor = preview ? floorTarget(currentIdx) : null;
+        showExtractionReport(mask, preview ? previewReport : null);
         mask.querySelector(".sdg-editor-title").textContent = title || "编辑";
         const pnl = q("#sdg-panel");
         mask.setAttribute("data-theme", (pnl && pnl.getAttribute("data-theme")) || "night");
         mask.__ta.value = target.value != null ? target.value : "";
         setCss(mask, "display", "flex");
         if (mask.__place) mask.__place();
-        setTimeout(function () { try { if (mask.__place) mask.__place(); mask.__ta.focus(); } catch (e) {} }, 30);
+        mask.__ta.setSelectionRange(0, 0);
+        mask.__ta.scrollTop = 0;
+        // 手机上先展开全文，点进正文再弹出键盘。
+        const reading = preview && window.matchMedia?.("(pointer: coarse)").matches;
+        const focusTarget = reading ? mask.querySelector(".sdg-editor-x") : mask.__ta;
+        focusTarget.focus({ preventScroll: true });
     }
     function layerRowsHTML() {
         const locks = layerLocks();
@@ -6463,7 +6574,8 @@
                 /* ========== 提取页（工作区在这里） ========== */
                 '<section class="sdg-pane" id="sdg-pane-ext">' +
                     '<div class="sdg-work"><div class="sdg-notepad">' +
-                        '<textarea id="sdg-preview" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>' +
+                        expandableTextArea("sdg-preview", "提取结果",
+                            '<textarea id="sdg-preview" aria-label="提取结果" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>') +
                         '<div class="sdg-btns sdg-main-btns">' +
                             '<button type="button" id="sdg-btn-extract" class="sdg-primary">' + glyph("ext") + '提取</button>' +
                             '<button type="button" id="sdg-btn-inject">' + glyph("inject") + '注入</button>' +

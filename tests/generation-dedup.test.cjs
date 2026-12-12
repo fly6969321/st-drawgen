@@ -251,6 +251,56 @@ test('切聊天清空旧预览，手动生图不会发送上一聊天的提示�
     assert.equal(f.generation().length, 0);
 });
 
+test('分层结果放大编辑：取消保留分层，保存后注入和生图使用手改的总描述', async t => {
+    const f = fixture(t, {
+        layered: true, autoInject: false, autoGenerate: false, template: 'image###{Camera} {Pose}###',
+        sdgStyleOneBox1825: true, genStyle: 'ink, {Camera} {Pose}',
+    });
+    const $ = sel => f.w.document.querySelector(sel);
+    const preview = $('#sdg-preview');
+    const expand = $('.sdg-grip[data-target="sdg-preview"]');
+    const original = '<camera>Wide shot.</camera><pose>Standing.</pose>';
+    f.respond(call => call.kind === 'extract' ? f.chatResponse(original) : f.chatResponse('![](' + DATA + ')'));
+    $('#sdg-btn-extract').click();
+    await f.settle();
+    expand.click();
+    const editor = $('.sdg-editor-ta');
+    assert.equal(editor.value, 'Wide shot. Standing.');
+    assert.equal($('.sdg-extract-original div').textContent, original);
+    editor.value = 'discard';
+    $('.sdg-editor-cancel').click();
+    assert.equal(preview.value, 'Wide shot. Standing.');
+    expand.click();
+    const edited = 'Panel 1: In the park.\nPanel 2: On the train.';
+    editor.value = edited;
+    $('.sdg-editor-save').click();
+    assert.equal(preview.value, edited);
+    assert.equal($('#sdg-layer-camera').value, 'Wide shot.');
+    $('#sdg-btn-inject').click();
+    assert.ok(f.ctx.chat[0].mes.endsWith('image###' + edited + '###'));
+    $('#sdg-btn-generate').click();
+    await f.settle();
+    assert.equal(f.generation().length, 1);
+    assert.equal(f.generation()[0].body.messages[0].content[0].text, 'ink, ' + edited);
+    assert.equal(f.extraction().length, 1);
+});
+
+test('放大编辑期间切换聊天，旧草稿不能写回新聊天', async t => {
+    const f = fixture(t, { autoGenerate: false, autoInject: false });
+    const $ = sel => f.w.document.querySelector(sel);
+    $('#sdg-btn-extract').click();
+    await f.settle();
+    $('.sdg-grip[data-target="sdg-preview"]').click();
+    $('.sdg-editor-ta').value = 'draft in chat A';
+    f.ctx.chat.splice(0, 1, message('chat B'));
+    f.emit('changed');
+    $('.sdg-editor-save').click();
+    assert.equal($('#sdg-preview').value, '');
+    $('.sdg-editor-cancel').click();
+    $('.sdg-grip[data-target="sdg-preview"]').click();
+    assert.equal($('.sdg-extract-info').hidden, true);
+});
+
 for (const group of [false, true]) {
     test('自动付费生图前确认提示词已保存：' + (group ? '群聊' : '角色聊天'), async t => {
         const f = fixture(t);
