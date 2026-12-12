@@ -1,4 +1,4 @@
-/* 叽叽画室 · DrawGen v1.8.59 */
+/* 叽叽画室 · DrawGen v1.8.60 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -392,7 +392,7 @@
     border: solid var(--sdg-blush) !important;
     border-width: 0 0 0 2px !important;
     border-radius: 0 !important;
-    padding: 4px 39px 4px 9px !important;
+    padding: 4px 31px 4px 9px !important;
     font: 400 13px/24px var(--sdg-font) !important;
     color: var(--sdg-fg) !important;
 }
@@ -1039,18 +1039,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 .sdg-grip svg { width: 13px !important; height: 13px !important; display: block !important; }
 .sdg-grip:hover { opacity: 1 !important; color: var(--sdg-fg) !important; background: var(--sdg-line) !important; }
-.sdg-notepad .sdg-grip {
-    top: 3px !important;
-    bottom: auto !important;
-    width: 30px !important;
-    height: 30px !important;
-    border-radius: 9px !important;
-    border-color: var(--sdg-blue) !important;
-    color: var(--sdg-blue-ink) !important;
-    background: var(--sdg-blue-soft) !important;
-}
-.sdg-notepad .sdg-grip:hover { background: var(--sdg-blue) !important; }
-.sdg-notepad .sdg-grip svg { width: 17px !important; height: 17px !important; }
+.sdg-notepad .sdg-grip:not(:hover, :active, :focus-visible) { opacity: 0.42 !important; }
 
 #sdg-editor {
     position: fixed !important;
