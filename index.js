@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.60
+ *  叽叽画室 · DrawGen v1.8.61
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.60";
+    const VERSION = "1.8.61";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1637,8 +1637,8 @@
         return list[0];
     }
     /* 把站点的值刷进扁平字段，随后与站点选择一起保存。 */
-    function applyProfile(kind, p) {
-        const map = PROF_FIELDS[kind], c = cfg();
+    function applyProfile(kind, p, c = cfg()) {
+        const map = PROF_FIELDS[kind];
         for (const f in map) c[map[f]] = f === "proxy" ? p.proxy === true : String(p[f] == null ? "" : p[f]);
     }
     /* 用户改了某个字段：扁平字段 + 当前站点一起存 */
@@ -4366,9 +4366,26 @@
         throw new Error("生图任务等待超时（" + ctl.timeoutSec + " 秒），未重复提交生图，以免重复扣费");
     }
 
-    async function genImageUnified(finalPrompt) {
-        /* 提交后的查询和重试沿用生图开始时的站点设置。 */
+    /* 只读联动接口。站点配置留在画室内，外部插件只拿到名单和生成结果。 */
+    function listGenerationSites() {
+        const active = cfg().genProfileId;
+        return getProfiles("gen").map(p => ({
+            id: p.id, name: String(p.name || "未命名站点"), model: String(p.model || ""),
+            active: p.id === active
+        }));
+    }
+    function generationSettings(siteId) {
         const c = Object.assign({}, cfg());
+        if (siteId !== undefined) {
+            const site = getProfiles("gen").find(p => p.id === siteId);
+            if (!site) throw new Error("生图站已移除，请重新选择");
+            applyProfile("gen", site, c);
+        }
+        return c;
+    }
+    async function genImageUnified(finalPrompt, siteId) {
+        /* 提交后的查询和重试沿用生图开始时的站点设置。 */
+        const c = generationSettings(siteId);
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
         const xiadeng = isXiadengSite(base);
         requireGenModel(c.genModel, xiadeng);
@@ -4770,15 +4787,13 @@
         return killed;
     }
 
-    async function generateImage(desc, layers) {
-        const c = cfg();
-        requireGenModel(c.genModel, isXiadengSite(c.genEndpoint));
+    async function generateImage(desc, layers, siteId) {
         const finalPrompt = buildFinalPrompt(desc, layers);
         if (!finalPrompt) throw new Error("没有可用的生图提示词");
         log("生图最终提示词:", finalPrompt.slice(0, 200));
 
         /* 拿到的图（外链先下载成图片数据）统一上传到酒馆服务器存成文件，聊天里只留本地路径。 */
-        const imageUrl = await persistGenImage((await genImageUnified(finalPrompt)).image);
+        const imageUrl = await persistGenImage((await genImageUnified(finalPrompt, siteId)).image);
         return { image: imageUrl, prompt: finalPrompt };
     }
 
@@ -7345,6 +7360,13 @@
     waitAndInit();
 
     if (typeof window !== "undefined") {
+        window.jijiDrawgen = Object.freeze({
+            listSites: listGenerationSites,
+            async draw(desc, siteId) {
+                const { image } = await generateImage(desc, null, siteId);
+                return { image };
+            }
+        });
         window.__sdgDebug = {
             buildInjectTag, fillTemplate, stripImageTag, findTagInText, findAllTags, tagInner, templateEnvelope, markerPairs,
             parseLayers, mergeLayers, joinLayers, layerContract, isNoChange,

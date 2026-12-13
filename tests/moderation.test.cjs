@@ -199,3 +199,31 @@ test('isModerationBlock 只认审核拒绝，不把普通参数错误误判成�
     ];
     no.forEach((b) => assert.equal(debug.isModerationBlock(b), false, b.slice(0, 40)));
 });
+
+test('联动生图按次选站，同时处理正文与手机，不返回账号信息或写回默认站', async (t) => {
+    const sites = [
+        { id: 'main', name: '正文', endpoint: GPT.genEndpoint, model: GPT.genModel, key: GPT.genKey },
+        { id: 'social', name: '配图', endpoint: 'https://social.test/v1', model: 'photo', key: 'other', size: '1024x1024', channel: 'images', quality: 'medium' },
+    ];
+    const { w, debug, ctx } = fixture(t, { ...GPT, genProfilesJson: JSON.stringify(sites), genProfileId: 'main' });
+    const api = w.jijiDrawgen;
+    assert.deepEqual(JSON.parse(JSON.stringify(api.listSites())), [
+        { id: 'main', name: '正文', model: GPT.genModel, active: true },
+        { id: 'social', name: '配图', model: 'photo', active: false },
+    ]);
+    const calls = stub(w, [[200, JSON.stringify({ data: [{ b64_json: 'AAAA' }] })],
+        [200, JSON.stringify({ choices: [{ message: { content: [{ type: "image_url", image_url: {url: DATA_IMG} }] } }] })]]);
+    const [phone, story] = await Promise.all([api.draw('海边', 'social'), debug.generateImage('早晨', null)]);
+    assert.equal(phone.image, DATA_IMG);
+    assert.equal('prompt' in phone, false);
+    assert.equal(story.image, DATA_IMG);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].url, 'https://social.test/v1/images/generations');
+    assert.equal(JSON.parse(calls[0].body).model, 'photo');
+    assert.equal(JSON.parse(calls[0].body).quality, 'medium');
+    assert.equal(calls[1].url, GPT.genEndpoint + '/chat/completions');
+    assert.equal(ctx.extensionSettings['st-drawgen'].genProfileId, 'main');
+    assert.equal(ctx.extensionSettings['st-drawgen'].genKey, GPT.genKey);
+    await assert.rejects(api.draw('已移除的站点', 'missing'), /移除/);
+    assert.equal(calls.length, 2);
+});
