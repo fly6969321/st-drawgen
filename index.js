@@ -1,5 +1,5 @@
 /*
- *  叽叽画室 · DrawGen v1.8.61
+ *  咕叽画室 · DrawGen v1.8.62
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -157,8 +157,8 @@
     "use strict";
 
     const EXT_KEY = "st-drawgen";
-    const DISPLAY_NAME = "叽叽画室";
-    const VERSION = "1.8.61";
+    const DISPLAY_NAME = "咕叽画室";
+    const VERSION = "1.8.62";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -5191,7 +5191,7 @@
         }
         const barHTML =
             '<div class="sdg-bar' + (open ? "" : " closed") + '">' +
-                '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + glyph("dog") + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
+                '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + chickIcon() + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
                 '<span class="sdg-bar-r">' +
                     (total > 1
                         ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张">' + glyph("left") + '</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张">' + glyph("right") + '</button></span>'
@@ -6124,7 +6124,6 @@
         model: "m3 7 9-4 9 4-9 5-9-5Zm0 0v10l9 4 9-4V7m-9 5v9",
         sun: "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0Zm4-10v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
         moon: "M20 15.3a8.8 8.8 0 0 1-11.3-12A9 9 0 1 0 20 15.3Z",
-        paw: "M7 14c2-1 2.6-4.3 5-4.3s3 3.3 5 4.3c3.3 2.4 1.2 6.4-2.2 5.5-2.4-.8-3.2-.8-5.6 0C5.8 20.4 3.7 16.4 7 14ZM4 9a1.4 2 0 1 0 2.8 0A1.4 2 0 1 0 4 9Zm5-4a1.3 2 0 1 0 2.6 0A1.3 2 0 1 0 9 5Zm5 .5a1.3 2 0 1 0 2.6 0 1.3 2 0 1 0-2.6 0Zm4 4a1.3 1.8 0 1 0 2.6 0 1.3 1.8 0 1 0-2.6 0Z",
         plus: "M12 5v14M5 12h14", close: "m7 7 10 10m0-10L7 17", check: "m4 12 5 5L20 6",
         edit: "m4 16 12-12 4 4L8 20l-5 1 1-5ZM13 7l4 4",
         trash: "M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14m-8 4v6m4-6v6",
@@ -6137,18 +6136,6 @@
         left: "m14 6-6 6 6 6", right: "m10 6 6 6-6 6",
         test: "m3 13 4 0 3-7 4 13 3-7h4"
     };
-    // The hanging ears and front paw keep the silhouette readable on the 30px drawer icon.
-    const STUDIO_DOG = '<g stroke="#674b46" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">' +
-        '<path fill="#fffaf1" d="M17 42c-2 5-4 10-2 14 3 4 24 4 28 0 1-5-2-11-5-15Z"/>' +
-        '<path fill="#fffaf1" d="M14 21c1-9 8-14 17-13 10 0 18 7 18 19 0 11-7 18-19 18-12 0-19-7-18-16Z"/>' +
-        '<path fill="#fffaf1" d="M17 14c-5-2-9 4-11 11-2 6-2 11 2 12 5 2 9-7 11-15m23-8c5-1 10 5 11 12 1 5 0 8-3 9-4 1-7-5-8-11"/>' +
-        '<path fill="#674b46" stroke="none" d="M20 25a2 2.8 0 1 0 4 0 2 2.8 0 1 0-4 0Zm14 0a2 2.8 0 1 0 4 0 2 2.8 0 1 0-4 0Zm-8 5c0-2 7-2 7 0 0 2-2 4-3.5 4S26 32 26 30Z"/>' +
-        '<path fill="none" d="M29.5 34c0 2-2 3-4 2m4-2c0 2 2 3 4 2"/>' +
-        '<path stroke="#dfa6a3" stroke-width="3" d="m17 31 3 1m18-1 3-1"/>' +
-        '<path fill="#dfa6a3" d="M18 43q10 5 20 0l-5 9-6-5-5 2Z"/>' +
-        '<g transform="rotate(31 46 39)"><path fill="#acc6d5" d="M43 29h6l-1 25q-.5 4-2.5 4T44 54Z"/><path fill="#fffaf1" d="M42.5 24h7v6h-7Z"/><path fill="#dfa6a3" d="M43 24c-3-6 3-8 5-15 5 7 5 11 1 15Z"/></g>' +
-        '<path fill="#fffaf1" d="M37 45c1-4 4-6 7-4 3 2 1 6-2 8-2 2-4 2-5 1"/>' +
-        '</g>';
     // 两张页签插画和分区小贴纸共用纸白、可可、豆沙、雾蓝四种画材色。
     const STUDIO_STICKERS = {
         inkwell: '<path fill="#acc6d5" d="m9 28 11-3 6 3 2 11q0 3-4 4l-12 1q-4 0-4-4Z"/><path fill="#fffaf1" d="m10 26 11-2 1 4-11 2Zm2 8 10-2 1 6-10 2Z"/><path fill="#dfa6a3" d="M22 31C25 19 32 7 49 5c-1 6-3 9-7 12l-5 1 2 1c-4 6-10 9-17 12Z"/><path fill="none" d="M20 36q8-15 22-25m-9 10 1-5"/><path fill="#acc6d5" d="m49 26 1.4 3.6 3.6 1.3-3.6 1.6L49 36l-1.5-3.5-3.4-1.6 3.4-1.3Z"/>',
@@ -6173,7 +6160,7 @@
         sprite.setAttribute("aria-hidden", "true");
         sprite.setAttribute("focusable", "false");
         sprite.style.cssText = "position:absolute;width:0;height:0;overflow:hidden;pointer-events:none";
-        sprite.innerHTML = '<defs><symbol id="sdg-g-dog" viewBox="0 0 64 64">' + STUDIO_DOG + '</symbol>' +
+        sprite.innerHTML = '<defs>' +
             Object.entries(STUDIO_STICKERS).map(function ([name, shapes]) {
                 const large = name === "inkwell" || name === "print";
                 return '<symbol id="sdg-g-' + name + '" viewBox="' + (large ? '0 0 60 48' : '0 0 24 24') + '"><g stroke="#674b46" stroke-width="' + (large ? '1.65' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">' + shapes + '</g></symbol>';
@@ -6186,7 +6173,8 @@
     function glyph(name) {
         return '<svg class="sdg-glyph" aria-hidden="true" focusable="false" width="16" height="16"><use href="#sdg-g-' + name + '"/></svg>';
     }
-    function brandMark() { return '<span class="sdg-brand-mark">' + glyph("dog") + '</span>'; }
+    function chickIcon() { return '<span class="sdg-chick" aria-hidden="true"></span>'; }
+    function brandMark() { return '<span class="sdg-brand-mark">' + chickIcon() + '</span>'; }
 
     function createBall() {
         let ball = q("#sdg-ball");
@@ -6522,7 +6510,7 @@
             '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>v' + VERSION + '</small></span></span>' +
             '<span class="sdg-head-r">' +
                 '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
-                '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + glyph("paw") + '</button>' +
+                '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + chickIcon() + '</button>' +
                 '<label class="sdg-power-hit" title="插件总开关（开启 / 关闭）"><input type="checkbox" aria-label="插件总开关" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + '></label>' +
                 '<button type="button" id="sdg-panel-close" class="sdg-iconbtn" aria-label="关闭面板" title="关闭面板">' + glyph("close") + '</button>' +
             '</span>' +
@@ -6579,7 +6567,7 @@
                     '</div>' +
                     '<div class="sdg-hint">生图超时或点「停止」不会补发。保留张数：只留最新的 N 张本地图片，超出的旧图连文件一起删；0 = 不清理。</div>' +
 
-                    '<h5>' + glyph("paw") + '插件</h5>' +
+                    '<h5>' + chickIcon() + '插件</h5>' +
                     chk("sdg-enabled", "enabled", "启用" + DISPLAY_NAME) +
                     chk("sdg-show-ball", "showBall", "显示悬浮球") +
                     chk("sdg-gen-retry", "genRetryOnce", "失败后自动重试一次") +
@@ -7200,11 +7188,11 @@
     function drawerHTML() {
         const c = cfg();
         return '' +
-        '<div id="sdgd-root" class="extension_settings">' +
+        '<div id="sdgd-root" class="extension_settings guji-entry">' +
             '<div class="inline-drawer">' +
                 '<div class="inline-drawer-toggle inline-drawer-header">' +
-                    '<b class="sdgd-brand">' + brandMark() + DISPLAY_NAME + ' <small>DrawGen</small></b>' +
-                    '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down">' + glyph("right") + '</div>' +
+                    '<b class="sdgd-brand" role="button" tabindex="0" aria-controls="sdg-panel">' + brandMark() + DISPLAY_NAME + ' <small>v' + VERSION + '</small></b>' +
+                    '<div class="inline-drawer-icon fa-solid fa-circle-chevron-down down" role="button" tabindex="0" aria-label="画室快捷设置">' + glyph("right") + '</div>' +
                 '</div>' +
                 '<div class="inline-drawer-content">' +
                     '<div class="sdgd-row">' +
@@ -7225,10 +7213,22 @@
             if ((retry || 0) < 60) setTimeout(function () { installDrawer((retry || 0) + 1); }, 1000);
             return;
         }
-        host.insertAdjacentHTML("beforeend", drawerHTML());
-        /* 点插件名标题栏直接弹出面板 */
-        const dHead = q("#sdgd-root .inline-drawer-toggle");
-        if (dHead) dHead.addEventListener("click", function () { showPanel(true); });
+        const row = document.createElement("template");
+        row.innerHTML = drawerHTML();
+        host.insertBefore(row.content, host.querySelector(":scope > .guji-entry"));
+        // 标题直接打开画室，右侧箭头交给酒馆的抽屉事件。
+        const header = q("#sdgd-root .inline-drawer-header");
+        header.addEventListener("click", function (event) {
+            if (event.target.closest(".inline-drawer-icon")) return;
+            event.stopPropagation();
+            showPanel(true);
+        });
+        header.addEventListener("keydown", function (event) {
+            if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                event.target.click();
+            }
+        });
         q("#sdgd-theme").addEventListener("change", function (ev) { save("theme", ev.target.value); applyTheme(); });
     }
     function syncDrawer() {

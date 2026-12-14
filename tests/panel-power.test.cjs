@@ -1,6 +1,6 @@
 /*
  * 顶栏开关回归（v1.8.21）
- *  · 顶栏右侧：日夜图标 · 爪印悬浮球按钮（点一下开/关，关了变暗）· 插件圆形滑块 · ✕ 关闭
+ *  · 顶栏右侧：日夜图标 · 小鸡悬浮球按钮（点一下开/关，关了变暗）· 插件圆形滑块 · ✕ 关闭
  *  · 点击切换、立即落盘；与面板里的勾选框（#sdg-enabled / #sdg-show-ball）互相同步
  */
 const assert = require('node:assert/strict');
@@ -55,15 +55,14 @@ test('顶栏插件开关（圆形滑块）：默认在开位，点一下变关�
     assert.equal(btn.checked, true);
 });
 
-test('顶栏悬浮球按钮（爪印）：点一下隐藏并变暗，再点恢复', t => {
+test('顶栏悬浮球按钮（小鸡）：点一下隐藏并变暗，再点恢复', t => {
     const f = fixture(t, { showBall: true });
     const d = f.w.document;
     const ball = d.querySelector('#sdg-ball');
     const btn = d.querySelector('#sdg-ball-toggle');
     assert.ok(ball, '悬浮球已创建');
     assert.ok(btn, '顶栏有悬浮球按钮');
-    assert.equal(btn.querySelector('use').getAttribute('href'), '#sdg-g-paw');
-    assert.ok(d.querySelector('#sdg-g-paw path'), '悬浮球图标已注册');
+    assert.ok(btn.querySelector('.sdg-chick'), '悬浮球开关使用画室小鸡');
     assert.ok(btn.getAttribute('aria-label'), '图标按钮有可访问名称');
     assert.ok(!btn.classList.contains('sdg-ball-off'), '开着时图标正常');
     assert.notEqual(ball.style.display, 'none');
@@ -84,7 +83,7 @@ test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名',
     const { w } = fixture(t);
     const d = w.document;
     const name = require('../manifest.json').display_name;
-    assert.equal(name, '叽叽画室');
+    assert.equal(name, '咕叽画室');
     assert.ok(d.querySelector('.sdg-wordmark').textContent.startsWith(name));
     assert.ok(d.querySelector('.sdgd-brand').textContent.startsWith(name));
     assert.equal(d.querySelector('#sdg-ball').title, name);
@@ -95,8 +94,10 @@ test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和�
     const { w } = fixture(t, { theme: 'night' });
     const d = w.document;
     const iconOf = selector => d.querySelector(selector + ' use').getAttribute('href');
-    assert.equal(iconOf('#sdg-ball'), '#sdg-g-dog');
-    assert.equal(iconOf('#sdgd-root .sdgd-brand'), '#sdg-g-dog');
+    for (const selector of ['#sdg-ball', '#sdgd-root .sdgd-brand', '#sdg-panel-head .sdg-title']) {
+        assert.ok(d.querySelector(selector + ' .sdg-chick'), selector);
+    }
+    assert.ok(fs.existsSync(path.join(__dirname, '..', 'icon.png')));
     for (const use of d.querySelectorAll('svg.sdg-glyph use')) {
         const symbol = d.getElementById(use.getAttribute('href').slice(1));
         assert.ok(symbol && symbol.querySelector('path'), use.outerHTML);
