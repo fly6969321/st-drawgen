@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.62 */
+/* 咕叽画室 · DrawGen v1.8.63 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -322,13 +322,15 @@
     display: inline-flex !important;
     align-items: center !important;
 }
-.sdg-title { gap: 5px !important; white-space: nowrap !important; }
+.sdg-title { gap: 8px !important; white-space: nowrap !important; }
 .sdg-title .sdg-brand-mark {
-    width: 30px !important; height: 30px !important;
+    width: 42px !important; height: 42px !important;
     background: transparent !important; border: none !important;
 }
 .sdg-wordmark {
-    gap: 7px !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 2px !important;
     font-family: "DrawGen Title", var(--sdg-font) !important;
     font-size: 15px !important;
     font-weight: 500 !important;
