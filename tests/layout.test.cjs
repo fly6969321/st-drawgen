@@ -146,7 +146,7 @@ test('slot images share the toolbar width without a portrait height cap', t => {
     }
 });
 
-test('手机端只在图组外层收窄 3px，悬浮画笔小鸡沿用扩展入口的奶油白底', t => {
+test('手机端只在图组外层收窄 3px', t => {
     const { rules } = sheet(t);
     const outer = findInMedia(rules, '720px', ':is(.sdg-slot, img.sdg-img.sdg-orphan)');
     const inner = findInMedia(rules, '720px', '.sdg-slot-body, .sdg-bar, .sdg-imgbox');
@@ -159,12 +159,24 @@ test('手机端只在图组外层收窄 3px，悬浮画笔小鸡沿用扩展入�
         assert.equal(rule.style.getPropertyPriority('width'), 'important');
         assert.equal(rule.style.getPropertyPriority('transform'), 'important');
     }
-    const ball = findRule(rules, '#sdg-ball .sdg-brand-mark').style;
-    const entry = findRule(rules, '#sdgd-root .sdg-brand-mark').style;
-    assert.equal(ball.background, entry.background);
-    assert.equal(ball.backgroundColor, 'rgb(255, 250, 240)');
-    assert.equal(ball.width, '42px');
-    assert.equal(ball.height, '42px');
+});
+
+test('折叠栏、悬浮标和扩展入口共用奶油白底，只缩小悬浮标图案', t => {
+    const { rules } = sheet(t);
+    const cream = findRule(rules, '#sdg-ball .sdg-brand-mark, #sdgd-root .sdg-brand-mark, .sdg-bar-ico');
+    assert.equal(cream.parentRule.name, 'sdg');
+    assert.equal(cream.style.backgroundColor, 'rgb(255, 250, 240)');
+    assert.equal(cream.style.getPropertyPriority('background'), 'important');
+    for (const [selector, size] of [
+        ['.sdg-bar-ico', '29px'],
+        ['#sdgd-root .sdg-brand-mark', '42px'],
+        ['#sdg-ball .sdg-brand-mark', '38px'],
+        ['#sdg-ball', '44px'],
+    ]) {
+        const style = findRule(rules, selector).style;
+        assert.equal(style.width, size, selector);
+        assert.equal(style.height, size, selector);
+    }
 });
 
 test('贴在楼尾的图占满整行、不限高，宽度上限留给「图片宽度」设置', t => {
