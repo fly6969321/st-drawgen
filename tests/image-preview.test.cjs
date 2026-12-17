@@ -7,7 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
 const A = 'data:image/png;base64,AAAA';
 const B = 'https://example.test/generated.png?token=a&size=1024';
 
-function fixture(t, { orphan = false, native = false, observer = true, settings = {}, viewport } = {}) {
+function fixture(t, { orphan = false, native = false, observer = true, settings = {}, viewport, setup } = {}) {
     const dom = new JSDOM('<!doctype html><body><div id="extensions_settings"></div><div id="chat"><div class="mes" mesid="0"><div class="mes_text"></div><div class="mes_buttons"></div></div></div><textarea id="send_textarea"></textarea></body>', {
         url: 'https://tavern.test/', runScripts: 'outside-only', virtualConsole: new VirtualConsole().on("jsdomError", error => { throw error; }),
     });
@@ -32,6 +32,7 @@ function fixture(t, { orphan = false, native = false, observer = true, settings 
     w.SillyTavern = { getContext: () => context };
     const text = w.document.querySelector('.mes_text');
     text.textContent = msg.mes;
+    if (setup) setup(w);
     w.eval(source);
     tasks.shift()(); // Initialize the real plugin without running delayed generation or observer timers.
     const debug = w.__sdgDebug;
@@ -155,9 +156,43 @@ test('image width setting controls the whole slot while the image fills that slo
     input.value = '50';
     input.dispatchEvent(new f.w.Event('change', { bubbles: true }));
     assert.equal(widthRule().style.maxWidth, '50%', '修改宽度设置会同步更新槽宽');
+    assert.equal(widthRule().style.getPropertyValue('--sdg-image-width'), '50%', '手机端同样遵守图片宽度设置');
     assert.equal(widthRule().style.getPropertyPriority('max-width'), 'important');
     assert.equal(f.image().style.width, '100%', '图片宽度相对槽计算，不再单独缩窄');
     assert.equal(f.image().style.maxHeight, 'none');
+});
+
+test('手机楼层图按屏幕中心纠偏，左右留白互换不累积偏移，桌面停用', async t => {
+    for (const orphan of [false, true]) {
+        const frames = [];
+        const media = { matches: true };
+        const f = fixture(t, {
+            orphan, viewport: { width: 376, height: 800 },
+            setup(w) {
+                w.matchMedia = () => media;
+                w.requestAnimationFrame = fn => frames.push(fn);
+            }
+        });
+        // jsdom 没有排版引擎，模拟原宽 341px、左 24px、右 11px，整组收窄后两边各加 1.5px。
+        const node = orphan ? f.image() : f.text.querySelector('.sdg-slot');
+        const shift = () => parseFloat(node.style.getPropertyValue('--sdg-shift')) || 0;
+        let x = 25.5;
+        node.style.width = '338px';
+        node.getBoundingClientRect = () => ({ left: x + shift(), width: 338 });
+        frames.shift()();
+        assert.equal(shift(), -6.5);
+        f.w.dispatchEvent(new f.w.Event('resize'));
+        frames.shift()();
+        assert.equal(shift(), -6.5, '重复计算保持原位');
+        x = 12.5;
+        f.text.classList.add('reverse-theme');
+        await Promise.resolve();
+        frames.shift()();
+        assert.equal(shift(), 6.5, '等宽美化换边后仍居中');
+        media.matches = false;
+        f.w.dispatchEvent(new f.w.Event('resize'));
+        assert.equal(frames.length, 0);
+    }
 });
 
 test('贴在楼尾的图也占满整行、不限高；转屏、弹键盘都不会给它加回限高', t => {

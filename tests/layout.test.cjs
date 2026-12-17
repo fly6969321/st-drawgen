@@ -146,6 +146,27 @@ test('slot images share the toolbar width without a portrait height cap', t => {
     }
 });
 
+test('手机端只在图组外层收窄 3px，悬浮画笔小鸡沿用扩展入口的奶油白底', t => {
+    const { rules } = sheet(t);
+    const outer = findInMedia(rules, '720px', ':is(.sdg-slot, img.sdg-img.sdg-orphan)');
+    const inner = findInMedia(rules, '720px', '.sdg-slot-body, .sdg-bar, .sdg-imgbox');
+    assert.match(outer.style.width, /--sdg-image-width/);
+    assert.match(outer.style.width, /- 3px/);
+    assert.match(outer.style.transform, /--sdg-shift/);
+    assert.equal(inner.style.width, '100%');
+    assert.equal(inner.style.boxSizing, 'border-box');
+    for (const rule of [outer, inner]) {
+        assert.equal(rule.style.getPropertyPriority('width'), 'important');
+        assert.equal(rule.style.getPropertyPriority('transform'), 'important');
+    }
+    const ball = findRule(rules, '#sdg-ball .sdg-brand-mark').style;
+    const entry = findRule(rules, '#sdgd-root .sdg-brand-mark').style;
+    assert.equal(ball.background, entry.background);
+    assert.equal(ball.backgroundColor, 'rgb(255, 250, 240)');
+    assert.equal(ball.width, '42px');
+    assert.equal(ball.height, '42px');
+});
+
 test('贴在楼尾的图占满整行、不限高，宽度上限留给「图片宽度」设置', t => {
     const { rules } = sheet(t);
     const rule = findRule(rules, '#chat .mes .mes_text img.sdg-img.sdg-orphan');

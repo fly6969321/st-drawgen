@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.63 */
+/* 咕叽画室 · DrawGen v1.8.64 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -9,7 +9,7 @@
      按默认值写死了一份。
    · 所以：在这三块里新增样式必须写进 @layer sdg 且带 !important；
      用 JS 设内联样式要走 index.js 的 setCss()（普通内联样式同样压不过这里）。
-   · 楼层里的图、扩展抽屉入口、图片预览不在此列，照旧跟酒馆走。
+   · 手机楼层图只保护排版，正文、其他图片和扩展不受影响。
    ============================================================ */
 @layer sdg, sdg-reset;
 
@@ -128,8 +128,8 @@
 #sdg-ball .sdg-brand-mark {
     width: 42px !important;
     height: 42px !important;
-    background: linear-gradient(var(--sdg-blue), var(--sdg-blue)), var(--sdg-option) !important;
-    border: 1px solid var(--sdg-key-edge) !important;
+    background: #fffaf0 !important;
+    border: 1px solid #e5ddd1 !important;
     border-radius: 50% 50% 44% 44% !important;
 }
 .sdg-chick {
@@ -1318,9 +1318,48 @@ html[data-sdg-theme="night"] #sdgd-root .inline-drawer-header {
         --sdg-rose: #efd3cda6 !important;
     }
 }
+/* 手机楼层图：以用户设置的整组宽度为准，只减一次 3px。
+   横向偏移由实际屏幕中心决定，不移动正文，也不脱离楼层滚动。 */
+@media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
+    #chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-bar, .sdg-imgbox, img.sdg-img) {
+        box-sizing: border-box !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+        width: 100% !important;
+        height: auto !important;
+        max-height: none !important;
+        margin-inline: 0 !important;
+        position: static !important;
+        float: none !important;
+        transform: none !important;
+        translate: none !important;
+        rotate: none !important;
+        scale: none !important;
+        aspect-ratio: auto !important;
+        transition: none !important;
+        text-indent: 0 !important;
+    }
+    #chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-imgbox, img.sdg-img) {
+        display: block !important;
+        padding: 0 !important;
+    }
+    #chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-imgbox) {
+        border: 0 !important;
+    }
+    #chat .mes .mes_text .sdg-bar {
+        display: flex !important;
+        padding: 3px 8px 3px 5px !important;
+    }
+    #chat .mes .mes_text :is(.sdg-slot, img.sdg-img.sdg-orphan) {
+        width: calc(min(var(--sdg-image-width, 100%), var(--sdg-safe-width, 100vw)) - 3px) !important;
+        margin-inline: auto !important;
+        transform: translateX(var(--sdg-shift, 0px)) !important;
+    }
+    body.sdg-hide-images #chat .mes .mes_text :is(.sdg-slot-body, img.sdg-img.sdg-orphan),
+    #chat .mes .mes_text .sdg-bar.closed + .sdg-imgbox {
+        display: none !important;
+    }
 }
-@media (max-width: 720px) {
-    .sdg-slot, .sdg-img.sdg-orphan { max-width: 100% !important; }
 }
 
 /* 简洁图片预览：默认适屏，图片区域独立缩放/拖动，不改变页面比例。 */

@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.63
+ *  咕叽画室 · DrawGen v1.8.64
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.63";
+    const VERSION = "1.8.64";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -5346,6 +5346,85 @@
         return made;
     }
 
+    /* 手机美化可能只给正文一侧留头像位。先用 CSS 在正文内居中，再按屏幕中心补差。
+       同一帧先读完几何信息再写样式，不改楼层 DOM 或滚动位置。 */
+    const floorMedia = window.matchMedia?.("(max-width: 720px), (pointer: coarse) and (max-height: 540px)");
+    function centerFloorImages(nodes) {
+        if (!floorMedia?.matches) return;
+        const middle = (document.documentElement.clientWidth || window.innerWidth) / 2;
+        const changes = [];
+        for (const node of nodes) {
+            if (!node.isConnected) continue;
+            const rect = node.getBoundingClientRect();
+            if (!rect.width) continue;
+            // 父级有缩放时，屏幕上的偏移量要换算回元素自身的 CSS 像素。
+            const ratio = parseFloat(getComputedStyle(node).width) / rect.width;
+            if (!(ratio > 0)) continue;
+            const delta = (middle - rect.left - rect.width / 2) * ratio;
+            const previous = parseFloat(node.style.getPropertyValue("--sdg-shift")) || 0;
+            // 有些气泡会裁剪超出边界的内容，此时按屏幕两侧较小的空间等量收窄。
+            let room = middle;
+            for (let p = node.parentElement; p && p !== document.body; p = p.parentElement) {
+                if (getComputedStyle(p).overflowX === "visible") continue;
+                const box = p.getBoundingClientRect();
+                if (!box.width || !p.clientWidth) continue;
+                const scale = box.width / (p.offsetWidth || box.width);
+                const left = box.left + p.clientLeft * scale;
+                room = Math.min(room, middle - left, left + p.clientWidth * scale - middle);
+            }
+            const limit = room > 0 ? (room * 2 * ratio).toFixed(2) + "px" : "";
+            if (Math.abs(delta) > 0.02) changes.push([node, "--sdg-shift", (previous + delta).toFixed(3) + "px"]);
+            if (node.style.getPropertyValue("--sdg-safe-width") !== limit) changes.push([node, "--sdg-safe-width", limit]);
+        }
+        for (const change of changes) setCss(...change);
+    }
+    let floorResize, floorTheme, floorFrame, floorContainers;
+    const floorParents = new WeakMap();
+    let pendingFloors = new Set();
+    function queueFloorCenter(nodes) {
+        if (!floorMedia.matches) return;
+        // null 表示美化或屏幕尺寸变化，需要重算全部；平时只处理新出现、改过尺寸的图。
+        if (!nodes) pendingFloors = null;
+        else for (const node of nodes) pendingFloors?.add(node);
+        if (floorFrame) return;
+        // 在帧开始时统一调整，避免在 ResizeObserver 回调中改宽度又触发自身。
+        floorFrame = requestAnimationFrame(function () {
+            floorFrame = null;
+            const targets = pendingFloors;
+            pendingFloors = new Set();
+            centerFloorImages(targets || qa("#chat .mes .mes_text :is(.sdg-slot, img.sdg-img.sdg-orphan)"));
+        });
+    }
+    function watchFloorImage(node) {
+        if (!floorMedia || !window.requestAnimationFrame || floorParents.get(node) === node.parentElement) return;
+        if (!floorContainers) {
+            floorContainers = new WeakSet();
+            const refresh = () => queueFloorCenter();
+            window.addEventListener("resize", refresh);
+            // 气泡滑入或切换美化带有过渡时，以动画结束后的实际位置为准。
+            const afterMotion = e => { if (floorContainers.has(e.target)) refresh(); };
+            window.addEventListener("transitionend", afterMotion, true);
+            window.addEventListener("animationend", afterMotion, true);
+            document.head.addEventListener("load", e => { if (e.target.tagName === "LINK") refresh(); }, true);
+            if (window.ResizeObserver) {
+                floorResize = new ResizeObserver(entries => queueFloorCenter(entries.map(e => e.target)));
+            }
+            // 左右留白互换时元素宽度不变，ResizeObserver 不会触发。
+            if (window.MutationObserver) {
+                floorTheme = new MutationObserver(refresh);
+                floorTheme.observe(document.head, { childList: true, subtree: true, characterData: true });
+            }
+        }
+        floorParents.set(node, node.parentElement);
+        floorResize?.observe(node);
+        for (let p = node.parentElement; p; p = p.parentElement) {
+            if (floorContainers.has(p)) continue;
+            floorContainers.add(p);
+            floorTheme?.observe(p, { attributeFilter: ["class", "style", "data-theme"] });
+        }
+        queueFloorCenter([node]);
+    }
+
     /* 槽建不出来时的兜底：至少把图挂在楼尾，别让她只看到一屏提示词文字 */
     function showOrphanImage(el, src) {
         let img = el.querySelector("img.sdg-img.sdg-orphan");
@@ -5363,6 +5442,7 @@
         img.style.maxHeight = "none";
         img.style.objectFit = "contain";
         if (img.getAttribute("src") !== src) img.setAttribute("src", src);
+        watchFloorImage(img);
         bindImagePreview(img);
         return true;
     }
@@ -5446,6 +5526,7 @@
         }
         unmatched.forEach(slot => slot.remove());
         slots.forEach(function (slot, index) {
+            watchFloorImage(slot);
             const binding = bindings[index], i = binding.slot;
             slot.__sdgMarker = binding.marker;
             slot.setAttribute("data-i", String(index));
@@ -6879,7 +6960,7 @@
             st.id = "sdg-imgw-style";
             document.head.appendChild(st);
         }
-        st.textContent = ".sdg-slot,.sdg-img.sdg-orphan{max-width:" + w + "% !important;}";
+        st.textContent = ".sdg-slot,.sdg-img.sdg-orphan{max-width:" + w + "% !important;--sdg-image-width:" + w + "%;}";
     }
 
     /* ============================================================
