@@ -53,6 +53,76 @@ function withBlock(t, style, block = LAYER_BLOCK) {
     });
 }
 
+test('首次加载、挂载、切画风都显示实际使用的公共块，手动浏览库不换挂载', t => {
+    const f = fixture(t, {
+        commonId: 'a', styleId: 's1',
+        commonsJson: JSON.stringify([{id: 'a', name: '蓝色', value: 'blue'}, {id: 'b', name: '金色', value: 'gold'}]),
+        stylesJson: JSON.stringify([{id: 's1', name: '甲', value: '{Description}', common: 'b'}, {id: 's2', name: '乙', value: '{Description}', common: 'a'}])
+    });
+    const check = (id, word) => {
+        assert.equal(f.$('#sdg-common').value, id);
+        assert.equal(f.$('#sdg-common-text').value, word);
+        assert.equal(f.$('#sdg-style-common').value, id);
+        assert.equal(f.debug.buildFinalPrompt('scene'), 'scene\n\n' + word);
+    };
+    check('b', 'gold');
+    f.useStyle('乙');
+    check('a', 'blue');
+    f.fire('#sdg-style-common', 'b');
+    check('b', 'gold');
+    f.fire('#sdg-common', 'a');
+    assert.match(f.$('#sdg-common-note').textContent, /正在编辑「蓝色」.*使用「金色」/);
+    f.fire('#sdg-common-text', 'navy', 'input');
+    assert.equal(f.debug.buildFinalPrompt('scene'), 'scene\n\ngold');
+    assert.equal(f.common('金色').value, 'gold');
+    f.fire('#sdg-style-common', 'a');
+    check('a', 'navy');
+    f.useStyle('甲');
+    check('b', 'gold');
+});
+
+test('有保留要求的公共块只在发送时明确文生图，六层、颜色和模板原文均保留', t => {
+    const block = LAYER_BLOCK.replace('film grain', 'Preserve the stated hair and clothing colors.\nfilm grain');
+    const f = withBlock(t, '{Description}', block);
+    for (const layers of [SCENE, null]) {
+        const out = f.debug.buildFinalPrompt('hand-edited scene', layers);
+        assert.match(out, /^Generate one new image from scratch using only/);
+        assert.match(out, /Preserve the stated hair and clothing colors\.\nfilm grain$/);
+        assert.doesNotMatch(out, /<\/?draw>|\{(?:Description|Camera|Chars|Mood|Pose|Env|Outfit|Common)\}/);
+        for (const item of layers ? Object.values(layers) : ['hand-edited scene']) {
+            assert.equal(out.split(item).length, 2, item);
+        }
+    }
+    assert.equal(f.common('分层').value, block);
+    assert.equal(f.style('画风').value, '{Description}');
+    assert.equal(f.debug.buildInjectTag('scene', SCENE), 'image###wide shot studio overcast a dancer a cardigan turning###');
+    f.fire('#sdg-style-common', '');
+    assert.equal(f.debug.buildFinalPrompt('Preserve a detail'), 'Preserve a detail');
+});
+
+test('生图词对照不请求站点，比较同一份描述，编辑时立即更新，普通公共块不加说明', t => {
+    const f = withBlock(t, '{Description}\n{Common}', 'fine detail');
+    let calls = 0;
+    f.w.fetch = () => { calls++; throw new Error('unexpected'); };
+    const view = f.$('#sdg-prompt-compare'), prompt = f.$('#sdg-prompt-content');
+    assert.equal(prompt.readOnly, true);
+    view.open = true;
+    f.fire('#sdg-preview', 'Preserve the forest', 'input');
+    assert.equal(prompt.value, 'Preserve the forest\nfine detail');
+    f.fire('#sdg-common-text', '保持服装颜色一致', 'input');
+    assert.match(prompt.value, /^Generate one new image/);
+    assert.match(prompt.value, /保持服装颜色一致$/);
+    f.fire('#sdg-prompt-view', 'now-plain');
+    assert.equal(prompt.value, 'Preserve the forest');
+    f.fire('#sdg-gen-style', 'ink, {Description}\n{Common}', 'input');
+    assert.equal(prompt.value, 'ink, Preserve the forest');
+    f.fire('#sdg-prompt-view', 'now');
+    assert.match(prompt.value, /ink, Preserve the forest\n保持服装颜色一致$/);
+    f.fire('#sdg-style-common', '');
+    assert.equal(prompt.value, 'ink, Preserve the forest');
+    assert.equal(calls, 0);
+});
+
 test('自动追加的公共块也填六层，五个栏位的模板把服装并入人物，预设原文不变', t => {
     const f = withBlock(t, '{Description}');
     const expected = 'Composition: wide shot\nSetting: studio\nMood and light: overcast\nCharacters: a dancer a cardigan\nAction: turning\n\nfilm grain';

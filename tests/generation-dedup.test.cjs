@@ -94,6 +94,50 @@ function fixture(t, overrides = {}) {
     };
 }
 
+for (const channel of ['images', 'chat']) {
+    test(channel + ' 通道索要原图时保留本次文本对照，不多发，不把请求头、历史或其他聊天带入', async t => {
+        const f = fixture(t, {
+            genChannel: channel, genKey: 'test-only-secret',
+            styleId: 's', stylesJson: JSON.stringify([{ id: 's', name: 'main', value: '{Description}', common: 'b' }]),
+            commonsJson: JSON.stringify([{ id: 'b', name: 'flash', value: 'Preserve character colors.' }]),
+        });
+        const msg = f.ctx.chat[0];
+        msg.mes = 'image###first### image###second###';
+        const get = id => f.w.document.getElementById('sdg-' + id);
+        const view = get('prompt-view'), box = get('prompt-compare'), content = get('prompt-content');
+        const choose = value => { view.value = value; view.dispatchEvent(new f.w.Event('change')); };
+        f.respond(() => f.response({ error: { code: 'upstream_text_reply', message: '请上传需要参考或编辑的原图' } }, 400));
+        await assert.rejects(f.debug.generateForFloor(0, '', 0), /upstream_text_reply/);
+        const call = f.generation()[0];
+        const sent = channel === 'images' ? call.body.prompt : call.body.messages[0].content[0].text;
+        assert.match(sent, /^Generate one new image/);
+        assert.match(sent, /\nfirst\n\nPreserve character colors\.$/);
+        assert.doesNotMatch(sent, /second|test-only-secret/);
+        box.open = true;
+        box.dispatchEvent(new f.w.Event('toggle'));
+        assert.equal(content.value, sent);
+        assert.match(get('prompt-info').textContent, /flash.*文生图/);
+        get('style-common').value = '';
+        get('style-common').dispatchEvent(new f.w.Event('change'));
+        choose('last-plain');
+        assert.equal(content.value, 'first');
+        choose('now');
+        assert.equal(content.value, 'second');
+        choose('last');
+        assert.equal(content.value, sent);
+        assert.doesNotMatch(JSON.stringify(f.settings), /Generate one new image/);
+        assert.equal(f.generation().length, 1);
+        assert.equal(f.extraction().length, 0);
+        f.ctx.chat = [];
+        f.emit('changed');
+        assert.equal(content.value, '');
+        box.open = true;
+        choose('last');
+        assert.equal(content.value, '');
+        assert.match(get('prompt-info').textContent, /还没有/);
+    });
+}
+
 test('挂分层公共块时首画和重画发送一致，手改楼层标记后只用新描述', async t => {
     const block = '<draw>\nShot: {Camera}\nScene: {Env}\nLight: {Mood}\nWho: {Chars}\nAction: {Pose}\nfinish\n</draw>';
     const f = fixture(t, {
