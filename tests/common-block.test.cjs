@@ -43,6 +43,54 @@ function ipePack(templates, commons) {
     return JSON.stringify(p);
 }
 const TPL = 'Composition: {Camera}\nSetting: {Env}\nsoft pastel, airy light';
+const SCENE = { camera: 'wide shot', env: 'studio', mood: 'overcast', chars: 'a dancer', outfit: 'a cardigan', pose: 'turning' };
+const LAYER_BLOCK = '<draw>\nComposition: {Camera}\nSetting: {Env}\nMood and light: {Mood}\nCharacters: {Chars}\nAction: {Pose}\n\nfilm grain\n</draw>';
+
+function withBlock(t, style, block = LAYER_BLOCK) {
+    return fixture(t, {
+        styleId: 's', stylesJson: JSON.stringify([{ id: 's', name: '画风', value: style, common: 'c' }]),
+        commonsJson: JSON.stringify([{ id: 'c', name: '分层', value: block }]),
+    });
+}
+
+test('自动追加的公共块也填六层，五个栏位的模板把服装并入人物，预设原文不变', t => {
+    const f = withBlock(t, '{Description}');
+    const expected = 'Composition: wide shot\nSetting: studio\nMood and light: overcast\nCharacters: a dancer a cardigan\nAction: turning\n\nfilm grain';
+    assert.equal(f.debug.buildFinalPrompt('summary', SCENE), expected);
+    assert.equal(f.debug.buildFinalPrompt('edited scene', null), 'edited scene\n\nfilm grain');
+    assert.equal(f.debug.buildFinalPrompt('summary', SCENE), expected);
+    assert.equal(f.common('分层').value, LAYER_BLOCK);
+    assert.equal(f.style('画风').value, '{Description}');
+});
+
+test('指定位置挂载时各自去掉 draw 外壳，画风已放置的层不在公共块重复，服装可以单独放', t => {
+    const style = '<draw>\nLens: {Camera}\n{Common}\nWear: {Outfit}\nend\n</draw>';
+    const f = withBlock(t, style);
+    assert.equal(f.debug.buildFinalPrompt('summary', SCENE),
+        'Lens: wide shot\nSetting: studio\nMood and light: overcast\nCharacters: a dancer\nAction: turning\n\nfilm grain\nWear: a cardigan\nend');
+    assert.equal(f.debug.buildFinalPrompt('edited scene', null), 'Lens: edited scene\n\nfilm grain\nend');
+});
+
+test('画风和公共块都有分层时，整段回退不能吞掉两者之间的固定画风词', t => {
+    const f = withBlock(t, '<draw>Lens: {Camera}\nkeep main style</draw>', '<draw>Scene: {Env}\nkeep common style</draw>');
+    assert.equal(f.debug.buildFinalPrompt('single scene', null), 'Lens: single scene\nkeep main style\n\nkeep common style');
+    assert.equal(f.debug.buildFinalPrompt('unused', { camera: 'wide', env: 'studio' }),
+        'Lens: wide\nkeep main style\n\nScene: studio\nkeep common style');
+});
+
+test('公共块的描述只取未使用的层，空层不留标签，重复挂载标记只插入一次', t => {
+    const f = withBlock(t, '{Common}\nMain: {Camera}\n{Common}', '<draw>Scene: {Env}\nWho: {Chars}\n{Description}\nfinish</draw>');
+    assert.equal(f.debug.buildFinalPrompt('summary', { ...SCENE, env: '' }),
+        'Who: a dancer a cardigan\novercast turning\nfinish\nMain: wide shot');
+    assert.equal(f.debug.buildFinalPrompt('new scene', null), 'new scene\nfinish');
+});
+
+test('画风和公共块都有描述、同名栏位时内容仅发一次，公共块中的固定文案保持原样', t => {
+    const f = withBlock(t, 'Camera: {Camera}\n{Description}', 'Lens: {Camera}\n{Description}\nkeep $& and {custom}');
+    assert.equal(f.debug.buildFinalPrompt('summary', SCENE),
+        'Camera: wide shot\nstudio overcast a dancer a cardigan turning\n\nkeep $& and {custom}');
+    assert.equal(f.debug.buildFinalPrompt('edited scene', null), 'edited scene\n\nkeep $& and {custom}');
+});
 
 test('导入小海螺画风包：公共块单独存，画风正文不动，各画风挂各的那份', t => {
     const f = fixture(t);

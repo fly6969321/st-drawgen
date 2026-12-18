@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.65
+ *  咕叽画室 · DrawGen v1.8.66
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.65";
+    const VERSION = "1.8.66";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -2172,23 +2172,32 @@
         return commonById(cfg().commonId, list) || list[0] || null;
     }
     function flatWs(x) { return String(x || "").replace(/\s+/g, " ").trim(); }
+    /* 画风、公共块可以分别从带 <draw> 外壳的模板导入，先各自拆壳再拼接。 */
+    function styleTemplateBody(text) {
+        const tpl = String(text || "").trim();
+        const env = templateEnvelope(tpl);
+        return env ? tpl.slice(tpl.indexOf(">") + 1, tpl.lastIndexOf("</")).trim() : tpl;
+    }
     /* 这个画风实际要拼进去的公共文本：没挂 / 挂的那份删了或是空的 / 正文里已带着 → 空串 */
     function styleCommonText(style, body) {
         const blk = commonById(style && style.common);
-        const txt = blk ? String(blk.value || "").replace(/^\s*\n|\s+$/g, "") : "";
+        const txt = blk ? applyCommonPlaceholder(styleTemplateBody(blk.value), "") : "";
         if (!txt.trim()) return "";
         if (flatWs(String(body || "").split(COMMON_PH).join(" ")).indexOf(flatWs(txt)) >= 0) return "";
         return txt;
     }
-    /* {Common}：有公共文本就替换；没有就去掉，独占一行的连行一起去掉 */
+    /* 只在首个 {Common} 放置公共块，空标记独占一行时整行去掉。 */
     function applyCommonPlaceholder(tpl, common) {
         tpl = String(tpl == null ? "" : tpl);
         if (tpl.indexOf(COMMON_PH) < 0) return tpl;
-        if (common) return tpl.split(COMMON_PH).join(common);
         const lines = tpl.split("\n"), out = [];
         lines.forEach(function (line) {
             if (line.indexOf(COMMON_PH) < 0) { out.push(line); return; }
-            const rest = line.split(COMMON_PH).join("");
+            const rest = line.replace(/\{Common\}/g, function () {
+                const value = common;
+                common = "";
+                return value || "";
+            });
             if (!rest.trim() && lines.length > 1) return;
             out.push(rest);
         });
@@ -2221,16 +2230,16 @@
         t = t.replace(/^[\s,，;；·\-–—]+|[\s,，;；·\-–—]+$/g, "");
         return t.trim();
     }
-    function fillStyle(tpl, vals) {
+    function mapStyleFields(tpl, resolve, dropEmptyLabels = false) {
         const lines = String(tpl == null ? "" : tpl).split("\n");
-        const multi = lines.length > 1, out = [];
+        const multi = dropEmptyLabels || lines.length > 1, out = [];
         lines.forEach(function (line) {
             let hadPh = false, allEmpty = true;
             TPL_PH_RE.lastIndex = 0;
             const filled = line.replace(TPL_PH_RE, function (m) {
-                if (!Object.prototype.hasOwnProperty.call(vals, m)) return m;
                 hadPh = true;
-                const v = String(vals[m] == null ? "" : vals[m]);
+                const value = resolve(m);
+                const v = String(value == null ? "" : value);
                 if (v.trim()) allEmpty = false;
                 return v;
             });
@@ -2238,6 +2247,11 @@
             out.push(filled);
         });
         return out.join("\n");
+    }
+    function fillStyle(tpl, vals) {
+        return mapStyleFields(tpl, function (ph) {
+            return Object.prototype.hasOwnProperty.call(vals, ph) ? vals[ph] : ph;
+        });
     }
     function buildStyleCore(tpl, desc, layers) {
         tpl = String(tpl == null ? "" : tpl);
@@ -2271,16 +2285,39 @@
         TPL_PH_RE.lastIndex = 0;
         return tpl.slice(0, phs[0].i) + desc + tpl.slice(phs[phs.length - 1].e);
     }
+    /* 同一个字段优先放在画风指定的位置。公共块中保留其余占位符，交给
+       buildStyleCore 统一分配六层，避免 {Description} 与各层重复。 */
+    function commonFields(tpl, common, layers) {
+        const used = new Set(tpl.match(TPL_PH_RE) || []);
+        const hasDesc = used.has(STYLE_DEFAULT) || common.includes(STYLE_DEFAULT);
+        return mapStyleFields(common, function (ph) {
+            if (used.has(ph)) return "";
+            /* 没有分层时优先用 {Description}，其次用画风的栏位，最后才占公共块首栏。 */
+            if (!layers && ph !== STYLE_DEFAULT && (hasDesc || used.size)) return "";
+            used.add(ph);
+            return ph;
+        }, true);
+    }
     /* 发给生图站的最终提示词 */
     function buildFinalPrompt(desc, layers) {
-        const raw = String(cfg().genStyle || "").trim() ? String(cfg().genStyle) : STYLE_DEFAULT;
-        const common = styleCommonText(activePreset("style"), raw);
+        const raw = styleTemplateBody(cfg().genStyle) || STYLE_DEFAULT;
+        const active = anyLayer(layers) ? layers : null;
+        const mounted = styleCommonText(activePreset("style"), raw);
+        const common = styleHasPh(mounted) ? commonFields(raw, mounted, active) : mounted;
         let tpl = applyCommonPlaceholder(raw, common);
-        const env = templateEnvelope(tpl);
-        if (env) tpl = tpl.replace(new RegExp("^\\s*<" + escRe(env) + "\\s*>"), "").replace(new RegExp("<\\/" + escRe(env) + "\\s*>\\s*$"), "");
-        let out = buildStyleCore(tpl, String(desc || "").trim(), layers && anyLayer(layers) ? layers : null);
-        if (common && raw.indexOf(COMMON_PH) < 0) out = out.replace(/\s+$/, "") + "\n\n" + common;
-        return out.trim();
+        let tail = "";
+        /* 只有纯文本才可在填完描述后追加，保持旧画风的文本顺序。 */
+        if (common && !raw.includes(COMMON_PH)) {
+            if (styleHasPh(common)) tpl += "\n\n" + common.trim();
+            else tail = common.trim();
+        }
+        /* 整段回退只填第一格，不能截掉首尾分层字段之间的公共块和画风词。 */
+        if (!active && mounted && !tpl.includes(STYLE_DEFAULT)) {
+            const first = (tpl.match(TPL_PH_RE) || [])[0];
+            if (first) tpl = tpl.replace(first, STYLE_DEFAULT);
+        }
+        const out = buildStyleCore(tpl, String(desc || "").trim(), active).trim();
+        return [out, tail].filter(Boolean).join("\n\n");
     }
     function setStyleCommon(commonId) {
         const list = getPresets("style"), cur = activePreset("style");

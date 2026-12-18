@@ -94,6 +94,31 @@ function fixture(t, overrides = {}) {
     };
 }
 
+test('挂分层公共块时首画和重画发送一致，手改楼层标记后只用新描述', async t => {
+    const block = '<draw>\nShot: {Camera}\nScene: {Env}\nLight: {Mood}\nWho: {Chars}\nAction: {Pose}\nfinish\n</draw>';
+    const f = fixture(t, {
+        layered: true, genChannel: 'images',
+        styleId: 's', stylesJson: JSON.stringify([{ id: 's', name: 'test', value: '{Description}', common: 'c' }]),
+        commonsJson: JSON.stringify([{ id: 'c', name: 'shared', value: block }]),
+    });
+    f.respond(call => call.kind === 'extract'
+        ? f.chatResponse('<camera>wide</camera><env>studio</env><mood>dim</mood><chars>dancer</chars><outfit>blue coat</outfit><pose>turning</pose>')
+        : f.response({ data: [{ b64_json: DATA.split(',')[1] }] }));
+    f.emit();
+    await f.settle();
+    const expected = 'Shot: wide\nScene: studio\nLight: dim\nWho: dancer blue coat\nAction: turning\nfinish';
+    const redraw = async () => {
+        const pending = f.debug.onRegenFloor(0);
+        await f.settle();
+        await pending;
+    };
+    await redraw();
+    f.ctx.chat[0].mes = 'image###edited scene###';
+    await redraw();
+    assert.equal(f.extraction().length, 1);
+    assert.deepEqual(f.generation().map(call => call.body.prompt), [expected, expected, 'edited scene\n\nfinish']);
+});
+
 test('自动生图完成后同一楼重复通知不会剥掉自有标记再付费生图', async t => {
     const f = fixture(t);
     f.emit(); await f.settle();
