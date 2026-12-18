@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.68
+ *  咕叽画室 · DrawGen v1.8.69
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.68";
+    const VERSION = "1.8.69";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -2045,7 +2045,6 @@
         }
         for (const f in P.inputs) { const el = q(P.inputs[f]); if (el) el.value = cfg()[P.fields[f]] || ""; }
         if (kind === "style") {
-            refreshPromptCount(q(P.inputs.value));
             refreshStyleGroupUI(list, cur);
             refreshCommonUI(true);
         }
@@ -2257,7 +2256,7 @@
             return Object.prototype.hasOwnProperty.call(vals, ph) ? vals[ph] : ph;
         });
     }
-    function buildStyleCore(tpl, desc, layers) {
+    function buildStyleCore(tpl, desc, layers, descriptionFields = "") {
         tpl = String(tpl == null ? "" : tpl);
         desc = String(desc == null ? "" : desc);
         const vals = {}, used = {};
@@ -2265,7 +2264,7 @@
         const hasDesc = tpl.indexOf("{Description}") >= 0;
         LAYERS.forEach(function (l) {
             const ph = LAYER_PH[l];
-            if (tpl.indexOf(ph) < 0) return;
+            if (!tpl.includes(ph) && !descriptionFields.includes(ph)) return;
             any = true; used[l] = true;
             vals[ph] = layers ? String(layers[l] || "").trim() : "";
         });
@@ -2275,7 +2274,12 @@
             used.outfit = true;
         }
         if (layers && any) desc = joinLayers(layers, used);
-        if (hasDesc) { vals["{Description}"] = desc; return fillStyle(tpl, vals); }
+        if (hasDesc) {
+            // 先填公共块的分层表头，再把它和剩余层一起放回主画风指定的描述位置。
+            if (descriptionFields) desc = [fillStyle(descriptionFields, vals).trim(), desc].filter(Boolean).join("\n");
+            vals["{Description}"] = desc;
+            return fillStyle(tpl, vals);
+        }
         if (layers || !any) {
             /* 模板里没有 {Description}：剩下的层（或整段描述）接在后面 */
             const filled = fillStyle(tpl, vals).replace(/\s+$/, "");
@@ -2302,12 +2306,43 @@
             return ph;
         }, true);
     }
+    /* 公共块可以是完整模板。只分出开头连续的「标签: {层}」行，
+       含有其他文字的行和后面的画风词仍在 {Common} 指定的位置。 */
+    function splitCommonHeader(text) {
+        const lines = text.trim().split("\n");
+        let end = 0;
+        for (const line of lines) {
+            if (!line.trim()) { end++; continue; }
+            const ph = line.match(TPL_PH_RE);
+            if (!ph || ph.length !== 1 || ph[0] === STYLE_DEFAULT || styleLineRest(line.replace(ph[0], ""))) break;
+            end++;
+        }
+        return { fields: lines.slice(0, end).join("\n").trim(), body: lines.slice(end).join("\n").trim() };
+    }
+    /* 画风表头写法可以不同。只对齐完整的行，避免把「no film grain」当成「film grain」。 */
+    function hasCommonBody(raw, body) {
+        const lines = text => text.split("\n").map(flatWs).filter(Boolean).join("\n");
+        return !!body && ("\n" + lines(applyCommonPlaceholder(raw, "")) + "\n").includes("\n" + lines(body) + "\n");
+    }
     /* 发给生图站的最终提示词 */
     function buildFinalPrompt(desc, layers) {
         const raw = styleTemplateBody(cfg().genStyle) || STYLE_DEFAULT;
         const active = anyLayer(layers) ? layers : null;
         const mounted = styleCommonText(activePreset("style"), raw);
-        const common = styleHasPh(mounted) ? commonFields(raw, mounted, active) : mounted;
+        let common = mounted, descriptionFields = "";
+        if (styleHasPh(mounted)) {
+            common = commonFields(raw, mounted, active);
+            const { fields, body } = splitCommonHeader(common);
+            if (!styleHasPh(body)) {
+                const duplicate = hasCommonBody(raw, body);
+                if (active && fields && raw.includes(STYLE_DEFAULT) && applyCommonPlaceholder(raw, "").trim() !== STYLE_DEFAULT) {
+                    descriptionFields = fields;
+                    common = duplicate ? "" : body;
+                } else if (duplicate) {
+                    common = fields;
+                }
+            }
+        }
         let tpl = applyCommonPlaceholder(raw, common);
         let tail = "";
         /* 只有纯文本才可在填完描述后追加，保持旧画风的文本顺序。 */
@@ -2320,7 +2355,7 @@
             const first = (tpl.match(TPL_PH_RE) || [])[0];
             if (first) tpl = tpl.replace(first, STYLE_DEFAULT);
         }
-        const out = buildStyleCore(tpl, String(desc || "").trim(), active).trim();
+        const out = buildStyleCore(tpl, String(desc || "").trim(), active, descriptionFields).trim();
         return [out, tail].filter(Boolean).join("\n\n");
     }
     function setStyleCommon(commonId) {
@@ -2387,7 +2422,6 @@
         }
         const ta = q("#sdg-common-text");
         if (ta) { ta.value = cur ? cur.value || "" : ""; ta.disabled = !cur; }
-        refreshPromptCount(ta);
     }
     function bindCommons() {
         const on = function (sel, ev, fn) { const el = q(sel); if (el) el.addEventListener(ev, fn); };
@@ -2531,12 +2565,6 @@
         qa(".sdg-p-ren").forEach(function (b) { b.addEventListener("click", function () { renamePreset(b.getAttribute("data-k")); }); });
         qa(".sdg-p-del").forEach(function (b) { b.addEventListener("click", function () { delPreset(b.getAttribute("data-k")); }); });
         bindCommons();
-        // 先让画风的 change 处理空值回填，再统计编辑框里实际显示的内容。
-        qa("#sdg-gen-style, #sdg-common-text").forEach(function (input) {
-            const update = function () { refreshPromptCount(input); };
-            input.addEventListener("input", update);
-            input.addEventListener("change", update);
-        });
         bindFolds();
         const gFilter = q("#sdg-style-group-filter");
         if (gFilter) gFilter.addEventListener("change", function (e) { saveCritical("styleGroupFilter", e.target.value); refreshPresetUI("style"); });
@@ -6428,17 +6456,9 @@
             '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) +
             '" title="放大编辑" aria-label="放大编辑' + esc(label) + '" aria-haspopup="dialog">' + glyph("expand") + '</button></div>';
     }
-    function isCountedPrompt(id) {
-        return id === "sdg-gen-style" || id === "sdg-common-text";
-    }
-    function refreshPromptCount(input) {
-        const badge = input?.closest(".sdg-bigfield, .sdg-editor-card")?.querySelector(".sdg-char-count");
-        if (badge && !badge.hidden) badge.textContent = Array.from(input.value).length + " 字符";
-    }
     function bigField(id, key, rows, ph, label) {
-        const count = isCountedPrompt(id) ? '<span class="sdg-char-count"></span>' : "";
         return '<div class="sdg-field sdg-bigfield">' +
-            '<label>' + label + count + '</label>' +
+            '<label>' + label + '</label>' +
             expandableTextArea(id, label, textArea(id, key, rows, ph)) +
         '</div>';
     }
@@ -6511,7 +6531,11 @@
                 '</div>';
             document.body.appendChild(mask);
             const ta = mask.querySelector(".sdg-editor-ta");
-            ta.addEventListener("input", function () { refreshPromptCount(ta); });
+            const count = mask.querySelector(".sdg-char-count");
+            mask.__updateCount = function () {
+                count.textContent = count.hidden ? "" : Array.from(ta.value).length + " 字符";
+            };
+            ta.addEventListener("input", mask.__updateCount);
             const card = mask.querySelector(".sdg-editor-card");
             const close = function () {
                 setCss(mask, "display", "none");
@@ -6580,8 +6604,8 @@
         const pnl = q("#sdg-panel");
         mask.setAttribute("data-theme", (pnl && pnl.getAttribute("data-theme")) || "night");
         mask.__ta.value = target.value != null ? target.value : "";
-        mask.querySelector(".sdg-char-count").hidden = !isCountedPrompt(target.id);
-        refreshPromptCount(mask.__ta);
+        mask.querySelector(".sdg-char-count").hidden = target.id !== "sdg-gen-style" && target.id !== "sdg-common-text";
+        mask.__updateCount();
         setCss(mask, "display", "flex");
         if (mask.__place) mask.__place();
         mask.__ta.setSelectionRange(0, 0);
