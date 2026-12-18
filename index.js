@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.67
+ *  咕叽画室 · DrawGen v1.8.68
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.67";
+    const VERSION = "1.8.68";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -2044,7 +2044,11 @@
             sel.value = cur.id;
         }
         for (const f in P.inputs) { const el = q(P.inputs[f]); if (el) el.value = cfg()[P.fields[f]] || ""; }
-        if (kind === "style") { refreshStyleGroupUI(list, cur); refreshCommonUI(true); }
+        if (kind === "style") {
+            refreshPromptCount(q(P.inputs.value));
+            refreshStyleGroupUI(list, cur);
+            refreshCommonUI(true);
+        }
     }
 
     /* ============================================================
@@ -2179,7 +2183,8 @@
         return env ? tpl.slice(tpl.indexOf(">") + 1, tpl.lastIndexOf("</")).trim() : tpl;
     }
     /* 这个画风实际要拼进去的公共文本：没挂 / 挂的那份删了或是空的 / 正文里已带着 → 空串 */
-    function styleCommonText(style, body, blk = commonById(style && style.common)) {
+    function styleCommonText(style, body) {
+        const blk = commonById(style && style.common);
         const txt = blk ? applyCommonPlaceholder(styleTemplateBody(blk.value), "") : "";
         if (!txt.trim()) return "";
         if (flatWs(String(body || "").split(COMMON_PH).join(" ")).indexOf(flatWs(txt)) >= 0) return "";
@@ -2297,8 +2302,11 @@
             return ph;
         }, true);
     }
-    function renderStylePrompt(raw, mounted, desc, layers) {
+    /* 发给生图站的最终提示词 */
+    function buildFinalPrompt(desc, layers) {
+        const raw = styleTemplateBody(cfg().genStyle) || STYLE_DEFAULT;
         const active = anyLayer(layers) ? layers : null;
+        const mounted = styleCommonText(activePreset("style"), raw);
         const common = styleHasPh(mounted) ? commonFields(raw, mounted, active) : mounted;
         let tpl = applyCommonPlaceholder(raw, common);
         let tail = "";
@@ -2314,52 +2322,6 @@
         }
         const out = buildStyleCore(tpl, String(desc || "").trim(), active).trim();
         return [out, tail].filter(Boolean).join("\n\n");
-    }
-    /* 画室只发送文字。有“保留原貌”一类画风指令时，把所指的内容明确为下文的
-       文字设定。只检查模板，不扫描剧情，不改预设、提取结果或楼层标记。 */
-    const TEXT_DRAW_INTRO = "Generate one new image from scratch using only this complete written brief. Follow the character and color details in the text below. Return the finished image directly.";
-    function needsTextDrawIntro(text) {
-        return /\b(?:preserve|retain|unchanged|reference (?:image|photo)|original (?:image|photo)|keep (?:the |their )?(?:same|original))\b|参考图|原图|保留原|保持.{0,16}(?:一致|不变)/i.test(text);
-    }
-    function generationPrompts(desc, layers) {
-        const style = activePreset("style"), block = commonById(style.common);
-        const raw = styleTemplateBody(cfg().genStyle) || STYLE_DEFAULT;
-        const mounted = styleCommonText(style, raw, block);
-        const plain = renderStylePrompt(raw, "", desc, layers);
-        let prompt = mounted ? renderStylePrompt(raw, mounted, desc, layers) : plain;
-        const guided = !!prompt && prompt !== plain && needsTextDrawIntro(raw + "\n" + mounted) && !prompt.includes(TEXT_DRAW_INTRO);
-        if (guided) prompt = TEXT_DRAW_INTRO + "\n\n" + prompt;
-        return { prompt, plain, guided, style: style.name, common: block ? block.name : "" };
-    }
-    function buildFinalPrompt(desc, layers) {
-        return generationPrompts(desc, layers).prompt;
-    }
-    /* 仅在当前聊天内存里保留最近一次楼层请求的提示词。不要保存请求体、
-       站点配置、请求头或返回正文。对照使用同一份楼层输入，不再发请求。 */
-    let lastFloorPrompts = null;
-    function refreshPromptComparison() {
-        const box = q("#sdg-prompt-compare");
-        if (!box) return;
-        const mode = q("#sdg-prompt-view"), text = q("#sdg-prompt-content"), info = q("#sdg-prompt-info");
-        if (!box.open) { text.value = ""; info.textContent = ""; return; }
-        const last = mode.value.startsWith("last");
-        let pair = lastFloorPrompts;
-        if (!last) {
-            const idx = currentIdx < 0 ? lastAiIdx() : currentIdx;
-            const desc = previewDescription();
-            const input = !desc.trim() && currentDesc ? null : floorPromptInput((ctx().chat || [])[idx], desc, undefined, activeLayersForInject());
-            pair = input?.desc ? generationPrompts(input.desc, input.layers) : null;
-        }
-        if (!pair) {
-            text.value = "";
-            info.textContent = last ? "本次聊天还没有楼层生图请求。" : "请先提取或选中一条生图描述。";
-            return;
-        }
-        const plain = mode.value.endsWith("-plain");
-        text.value = plain ? pair.plain : pair.prompt;
-        info.textContent = [pair.style, plain ? "不挂对照" : pair.common || "未挂公共块",
-            !plain && pair.guided ? "已加文生图说明" : "", text.value.length + " 字符"].filter(Boolean).join(" · ");
-        text.scrollTop = 0;
     }
     function setStyleCommon(commonId) {
         const list = getPresets("style"), cur = activePreset("style");
@@ -2425,11 +2387,7 @@
         }
         const ta = q("#sdg-common-text");
         if (ta) { ta.value = cur ? cur.value || "" : ""; ta.disabled = !cur; }
-        const note = q("#sdg-common-note");
-        if (note) note.textContent = on && cur !== on
-            ? "正在编辑「" + cur.name + "」，当前画风实际使用「" + on.name + "」。"
-            : on ? "当前画风使用这份公共块。默认放在末尾，可用 {Common} 指定位置。" : "当前画风未挂公共块。";
-        refreshPromptComparison();
+        refreshPromptCount(ta);
     }
     function bindCommons() {
         const on = function (sel, ev, fn) { const el = q(sel); if (el) el.addEventListener(ev, fn); };
@@ -2445,13 +2403,6 @@
         on("#sdg-common-del", "click", delCommon);
         on("#sdg-common-text", "input", function (e) { setCommonValue(e.target.value); });
         on("#sdg-common-text", "change", function (e) { setCommonValue(e.target.value); });
-        on("#sdg-prompt-compare", "toggle", refreshPromptComparison);
-        on("#sdg-prompt-view", "change", refreshPromptComparison);
-        on("#sdg-pane-ext", "input", function (e) {
-            if (q("#sdg-prompt-compare")?.open && e.target.matches("#sdg-preview, #sdg-common-text, #sdg-gen-style")) {
-                refreshPromptComparison();
-            }
-        });
         refreshCommonUI();
     }
 
@@ -2580,6 +2531,12 @@
         qa(".sdg-p-ren").forEach(function (b) { b.addEventListener("click", function () { renamePreset(b.getAttribute("data-k")); }); });
         qa(".sdg-p-del").forEach(function (b) { b.addEventListener("click", function () { delPreset(b.getAttribute("data-k")); }); });
         bindCommons();
+        // 先让画风的 change 处理空值回填，再统计编辑框里实际显示的内容。
+        qa("#sdg-gen-style, #sdg-common-text").forEach(function (input) {
+            const update = function () { refreshPromptCount(input); };
+            input.addEventListener("input", update);
+            input.addEventListener("change", update);
+        });
         bindFolds();
         const gFilter = q("#sdg-style-group-filter");
         if (gFilter) gFilter.addEventListener("change", function (e) { saveCritical("styleGroupFilter", e.target.value); refreshPresetUI("style"); });
@@ -2911,7 +2868,6 @@
         if (e) e.value = String(t || "");
         currentDesc = String(t || "");
         previewReport = report;
-        if (q("#sdg-prompt-compare")?.open) refreshPromptComparison();
     }
     function previewDescription() {
         const preview = q("#sdg-preview");
@@ -4479,7 +4435,7 @@
         }
         return c;
     }
-    async function genImageUnified(finalPrompt, siteId, onSubmit) {
+    async function genImageUnified(finalPrompt, siteId) {
         /* 提交后的查询和重试沿用生图开始时的站点设置。 */
         const c = generationSettings(siteId);
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
@@ -4496,7 +4452,6 @@
         const quality = String(c.genQuality || "").trim();       /* GPT 2.5 low~max；Grok low/medium/auto；留空不发送 */
         log("生图请求：", base.replace(/^https?:\/\//, ""), "model=" + c.genModel, "size=" + size, "q=" + (quality || "-"));
 
-        if (onSubmit) onSubmit();
         const ctl = createGenController();
 
         /* ① 主路径：chat/completions */
@@ -4884,19 +4839,12 @@
         return killed;
     }
 
-    async function generateImage(desc, layers, siteId, fromFloor = false) {
-        const pair = generationPrompts(desc, layers);
-        const finalPrompt = pair.prompt;
+    async function generateImage(desc, layers, siteId) {
+        const finalPrompt = buildFinalPrompt(desc, layers);
         if (!finalPrompt) throw new Error("没有可用的生图提示词");
-        const onSubmit = fromFloor ? function () {
-            lastFloorPrompts = pair;
-            const mode = q("#sdg-prompt-view");
-            if (mode) mode.value = "last";
-            refreshPromptComparison();
-        } : null;
 
         /* 拿到的图（外链先下载成图片数据）统一上传到酒馆服务器存成文件，聊天里只留本地路径。 */
-        const imageUrl = await persistGenImage((await genImageUnified(finalPrompt, siteId, onSubmit)).image);
+        const imageUrl = await persistGenImage((await genImageUnified(finalPrompt, siteId)).image);
         return { image: imageUrl, prompt: finalPrompt };
     }
 
@@ -5894,8 +5842,9 @@
         }
     }
 
-    /* 预览与实际生图从同一个槽取值，手改过的描述不能再套用旧分层。 */
-    function floorPromptInput(msg, desc, slot, layers) {
+    /* 给某楼的某个标记槽生图；slot 缺省 = 最后一个标记；正文没标记时 desc 必填，图挂在楼尾 */
+    async function generateForFloor(idx, desc, slot, layers) {
+        const msg = (ctx().chat || [])[idx];
         const tags = msg ? findAllTags(msg.mes) : [];
         if (typeof slot !== "number" || slot < 0) slot = tags.length ? tags.length - 1 : 0;
         desc = String(desc || "").trim();
@@ -5911,12 +5860,6 @@
         const recordMatches = rec && (samePrompt(desc, rec.desc) || (!explicitDesc && tags[slot] && savedTag &&
             findAllTags(savedTag).some(function (tag) { return samePrompt(tag.full, tags[slot].full); })));
         if (!layers && recordMatches) layers = rec.layers;
-        return { tags, slot, desc, layers };
-    }
-    /* 给某楼的某个标记槽生图；slot 缺省 = 最后一个标记；正文没标记时 desc 必填，图挂在楼尾 */
-    async function generateForFloor(idx, description, requestedSlot, inputLayers) {
-        const msg = (ctx().chat || [])[idx];
-        const { tags, slot, desc, layers } = floorPromptInput(msg, description, requestedSlot, inputLayers);
         if (!desc) throw new Error("没有可用的生图描述");
         if (idx >= 0) currentIdx = idx;
 
@@ -5932,7 +5875,7 @@
         const t0 = Date.now();
         try {
             assertChatImageBudget(ctx().chat);
-            const result = await generateImage(desc, layers, undefined, true);
+            const result = await generateImage(desc, layers);
             const image = result.image;
             let chatSaved = false;
             if (msg) {
@@ -6485,9 +6428,17 @@
             '<button type="button" class="sdg-grip" data-target="' + id + '" data-title="' + esc(label) +
             '" title="放大编辑" aria-label="放大编辑' + esc(label) + '" aria-haspopup="dialog">' + glyph("expand") + '</button></div>';
     }
+    function isCountedPrompt(id) {
+        return id === "sdg-gen-style" || id === "sdg-common-text";
+    }
+    function refreshPromptCount(input) {
+        const badge = input?.closest(".sdg-bigfield, .sdg-editor-card")?.querySelector(".sdg-char-count");
+        if (badge && !badge.hidden) badge.textContent = Array.from(input.value).length + " 字符";
+    }
     function bigField(id, key, rows, ph, label) {
+        const count = isCountedPrompt(id) ? '<span class="sdg-char-count"></span>' : "";
         return '<div class="sdg-field sdg-bigfield">' +
-            '<label>' + label + '</label>' +
+            '<label>' + label + count + '</label>' +
             expandableTextArea(id, label, textArea(id, key, rows, ph)) +
         '</div>';
     }
@@ -6547,7 +6498,7 @@
             mask.id = "sdg-editor";
             mask.innerHTML =
                 '<div class="sdg-editor-card" role="dialog" aria-labelledby="sdg-editor-title">' +
-                    '<div class="sdg-editor-head"><span class="sdg-editor-label">' + glyph("edit") + '<span class="sdg-editor-title" id="sdg-editor-title"></span></span>' +
+                    '<div class="sdg-editor-head"><span class="sdg-editor-label">' + glyph("edit") + '<span class="sdg-editor-title" id="sdg-editor-title"></span><span class="sdg-char-count" hidden></span></span>' +
                         '<button type="button" class="sdg-editor-x" title="关闭（Esc）" aria-label="关闭编辑器">' + glyph("close") + '</button></div>' +
                     '<details class="sdg-extract-info" hidden><summary></summary><div class="sdg-extract-stats"></div>' +
                         '<details class="sdg-extract-original"><summary>查看分层原文</summary><div></div></details></details>' +
@@ -6560,6 +6511,7 @@
                 '</div>';
             document.body.appendChild(mask);
             const ta = mask.querySelector(".sdg-editor-ta");
+            ta.addEventListener("input", function () { refreshPromptCount(ta); });
             const card = mask.querySelector(".sdg-editor-card");
             const close = function () {
                 setCss(mask, "display", "none");
@@ -6628,6 +6580,8 @@
         const pnl = q("#sdg-panel");
         mask.setAttribute("data-theme", (pnl && pnl.getAttribute("data-theme")) || "night");
         mask.__ta.value = target.value != null ? target.value : "";
+        mask.querySelector(".sdg-char-count").hidden = !isCountedPrompt(target.id);
+        refreshPromptCount(mask.__ta);
         setCss(mask, "display", "flex");
         if (mask.__place) mask.__place();
         mask.__ta.setSelectionRange(0, 0);
@@ -6804,14 +6758,7 @@
                             '<button type="button" id="sdg-common-del" class="sdg-minibtn" title="删除">' + glyph("trash") + '</button>' +
                         '</div>') +
                         bigField("sdg-common-text", "", 5, "人物族裔 / 年龄、解剖与手、无文字水印、收尾句……", "内容") +
-                        '<div class="sdg-hint" id="sdg-common-note"></div>' +
-                        '<details class="sdg-prompt-compare" id="sdg-prompt-compare"><summary>生图词对照</summary>' +
-                            '<select id="sdg-prompt-view" aria-label="对照内容">' +
-                                '<option value="now">当前预览</option><option value="now-plain">当前预览 · 不挂公共块</option>' +
-                                '<option value="last">上次实际发送</option><option value="last-plain">上次对照 · 不挂公共块</option>' +
-                            '</select><div class="sdg-hint" id="sdg-prompt-info"></div>' +
-                            '<textarea id="sdg-prompt-content" aria-label="生图词对照" rows="7" readonly spellcheck="false"></textarea>' +
-                            '<div class="sdg-hint">仅本地对照，不发请求。切换聊天后清空上次记录。</div></details>') +
+                        '<div class="sdg-hint">各画风共用，拼在画风后面；画风里写 {Common} 就放在那里。</div>') +
                     foldHTML("cardbind", "角色绑定",
                         '<div id="sdg-cardbind-info" class="sdg-hint"></div>' +
                         '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">' + glyph("cardbind") + '绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
@@ -6937,7 +6884,6 @@
             const bar = q("#sdg-layered-bar"); if (bar) bar.classList.toggle("sdg-on", !!ev.target.checked);
         });
         const sdgLBar = q("#sdg-layered-bar"); if (sdgLBar) sdgLBar.classList.toggle("sdg-on", !!cfg().layered);
-        q("#sdg-layered").addEventListener("change", refreshPromptComparison);
         qa(".sdg-lock-chk").forEach(function (el) {
             el.addEventListener("change", function () {
                 const lk = Object.assign({}, layerLocks());
@@ -7492,9 +7438,6 @@
             });
             if (c.event_types.CHAT_CHANGED) {
                 c.eventSource.on(c.event_types.CHAT_CHANGED, function () {
-                    lastFloorPrompts = null;
-                    const compare = q("#sdg-prompt-compare");
-                    if (compare) { compare.open = false; q("#sdg-prompt-view").value = "now"; refreshPromptComparison(); }
                     /* 1.8.38：先按这张卡的绑定把画风 / 公共块 / 角色锚点切好；出错了也不能耽误下面的清理 */
                     try { cardBindOnOpen(); } catch (e) { log("角色绑定切换出错:", e && e.message); }
                     currentIdx = -1; layersFresh = false;

@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.67 */
+/* 咕叽画室 · DrawGen v1.8.68 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -457,16 +457,14 @@
 
 .sdg-row { display: flex !important; align-items: center !important; gap: 10px !important; flex-wrap: wrap !important; }
 .sdg-hint { font-size: 11px !important; color: var(--sdg-dim) !important; }
-.sdg-anchor-guide, .sdg-prompt-compare {
+.sdg-anchor-guide {
     margin-top: 8px !important;
     padding: 8px !important;
     border: 1px solid var(--sdg-line) !important;
     border-radius: 6px !important;
 }
-:is(.sdg-anchor-guide, .sdg-prompt-compare) > summary { cursor: pointer !important; color: var(--sdg-fg) !important; }
-:is(.sdg-anchor-guide, .sdg-prompt-compare)[open] > summary { margin-bottom: 8px !important; }
-#sdg-prompt-info, #sdg-common-note { margin-top: 5px !important; overflow-wrap: anywhere !important; }
-#sdg-prompt-content { user-select: text !important; -webkit-user-select: text !important; }
+.sdg-anchor-guide > summary { cursor: pointer !important; color: var(--sdg-fg) !important; }
+.sdg-anchor-guide[open] > summary { margin-bottom: 8px !important; }
 
 /* —— 提取页分区折叠 —— */
 .sdg-fold-list, .sdg-work > .sdg-fold {
@@ -1034,6 +1032,15 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 /* ============================================================
    多行字段“放大编辑”按钮 + 大编辑面板
    ============================================================ */
+.sdg-char-count {
+    font-size: 12px !important;
+    font-weight: 400 !important;
+    color: var(--sdg-fg2) !important;
+    font-variant-numeric: tabular-nums !important;
+    white-space: nowrap !important;
+}
+.sdg-bigfield .sdg-char-count { float: right !important; }
+#sdg-editor .sdg-char-count[hidden] { display: none !important; }
 .sdg-bigwrap { position: relative !important; }
 .sdg-bigwrap > textarea { resize: none !important; padding-right: 24px !important; }
 .sdg-grip {

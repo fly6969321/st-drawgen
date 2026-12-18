@@ -71,7 +71,7 @@ test('首次加载、挂载、切画风都显示实际使用的公共块，手�
     f.fire('#sdg-style-common', 'b');
     check('b', 'gold');
     f.fire('#sdg-common', 'a');
-    assert.match(f.$('#sdg-common-note').textContent, /正在编辑「蓝色」.*使用「金色」/);
+    assert.equal(f.$('#sdg-style-common').value, 'b');
     f.fire('#sdg-common-text', 'navy', 'input');
     assert.equal(f.debug.buildFinalPrompt('scene'), 'scene\n\ngold');
     assert.equal(f.common('金色').value, 'gold');
@@ -81,12 +81,12 @@ test('首次加载、挂载、切画风都显示实际使用的公共块，手�
     check('b', 'gold');
 });
 
-test('有保留要求的公共块只在发送时明确文生图，六层、颜色和模板原文均保留', t => {
+test('公共块不加额外指令，六层和模板原文均保留', t => {
     const block = LAYER_BLOCK.replace('film grain', 'Preserve the stated hair and clothing colors.\nfilm grain');
     const f = withBlock(t, '{Description}', block);
     for (const layers of [SCENE, null]) {
         const out = f.debug.buildFinalPrompt('hand-edited scene', layers);
-        assert.match(out, /^Generate one new image from scratch using only/);
+        assert.ok(out.startsWith(layers ? 'Composition: wide shot' : 'hand-edited scene'));
         assert.match(out, /Preserve the stated hair and clothing colors\.\nfilm grain$/);
         assert.doesNotMatch(out, /<\/?draw>|\{(?:Description|Camera|Chars|Mood|Pose|Env|Outfit|Common)\}/);
         for (const item of layers ? Object.values(layers) : ['hand-edited scene']) {
@@ -100,28 +100,69 @@ test('有保留要求的公共块只在发送时明确文生图，六层、颜�
     assert.equal(f.debug.buildFinalPrompt('Preserve a detail'), 'Preserve a detail');
 });
 
-test('生图词对照不请求站点，比较同一份描述，编辑时立即更新，普通公共块不加说明', t => {
-    const f = withBlock(t, '{Description}\n{Common}', 'fine detail');
-    let calls = 0;
-    f.w.fetch = () => { calls++; throw new Error('unexpected'); };
-    const view = f.$('#sdg-prompt-compare'), prompt = f.$('#sdg-prompt-content');
-    assert.equal(prompt.readOnly, true);
-    view.open = true;
-    f.fire('#sdg-preview', 'Preserve the forest', 'input');
-    assert.equal(prompt.value, 'Preserve the forest\nfine detail');
-    f.fire('#sdg-common-text', '保持服装颜色一致', 'input');
-    assert.match(prompt.value, /^Generate one new image/);
-    assert.match(prompt.value, /保持服装颜色一致$/);
-    f.fire('#sdg-prompt-view', 'now-plain');
-    assert.equal(prompt.value, 'Preserve the forest');
-    f.fire('#sdg-gen-style', 'ink, {Description}\n{Common}', 'input');
-    assert.equal(prompt.value, 'ink, Preserve the forest');
-    f.fire('#sdg-prompt-view', 'now');
-    assert.match(prompt.value, /ink, Preserve the forest\n保持服装颜色一致$/);
-    f.fire('#sdg-style-common', '');
-    assert.equal(prompt.value, 'ink, Preserve the forest');
-    assert.equal(calls, 0);
+function promptCount(f, id) {
+    return f.$('#' + id).closest('.sdg-bigfield').querySelector('.sdg-char-count').textContent;
+}
+
+test('只给画风和公共块显示字符数，输入、换行、清空及默认值回填同步', t => {
+    const f = withBlock(t, '{Description}', 'fine detail');
+    assert.equal(f.$('#sdg-prompt-compare'), null);
+    assert.equal(f.w.document.querySelectorAll('#sdg-panel .sdg-char-count').length, 2);
+    assert.equal(promptCount(f, 'sdg-gen-style'), '13 字符');
+    assert.equal(promptCount(f, 'sdg-common-text'), '11 字符');
+    f.fire('#sdg-gen-style', '画风 A\n💫', 'input');
+    assert.equal(promptCount(f, 'sdg-gen-style'), '6 字符');
+    f.fire('#sdg-common-text', '光\n影', 'input');
+    assert.equal(promptCount(f, 'sdg-common-text'), '3 字符');
+    f.fire('#sdg-common-text', '', 'input');
+    assert.equal(promptCount(f, 'sdg-common-text'), '0 字符');
+    assert.equal(promptCount(f, 'sdg-gen-style'), '6 字符');
+    f.fire('#sdg-gen-style', '', 'input');
+    assert.equal(promptCount(f, 'sdg-gen-style'), '0 字符');
+    f.fire('#sdg-gen-style', '');
+    assert.equal(promptCount(f, 'sdg-gen-style'), '13 字符');
 });
+
+test('切换预设、挂载、新建或删除公共块后计数跟随当前编辑框', t => {
+    const f = fixture(t);
+    assert.equal(promptCount(f, 'sdg-common-text'), '0 字符');
+    f.debug.packImportText(ipePack([{ name: '青', value: TPL, common: 'common_a' }]));
+    f.useStyle('青');
+    assert.equal(promptCount(f, 'sdg-gen-style'), TPL.length + ' 字符');
+    assert.equal(promptCount(f, 'sdg-common-text'), COMMON.length + ' 字符');
+    f.fire('#sdg-style-common', f.common('棒棒糖').id);
+    assert.equal(promptCount(f, 'sdg-common-text'), HANFU.length + ' 字符');
+    f.$('#sdg-common-add').click();
+    assert.equal(promptCount(f, 'sdg-common-text'), '0 字符');
+    f.$('#sdg-common-del').click();
+    assert.equal(promptCount(f, 'sdg-common-text'), COMMON.length + ' 字符');
+});
+
+for (const id of ['sdg-gen-style', 'sdg-common-text']) {
+    test(id + ' 放大编辑只计草稿，取消保留原计数，保存回填，其他编辑器不显示', t => {
+        const f = withBlock(t, '{Description}', 'ink');
+        const open = target => f.$('.sdg-grip[data-target="' + target + '"]').click();
+        const badge = () => f.$('#sdg-editor .sdg-char-count');
+        const old = promptCount(f, id);
+        open(id);
+        assert.equal(badge().hidden, false);
+        assert.equal(badge().textContent, old);
+        f.fire('.sdg-editor-ta', '甲乙', 'input');
+        assert.equal(badge().textContent, '2 字符');
+        assert.equal(promptCount(f, id), old);
+        f.$('.sdg-editor-cancel').click();
+        open(id);
+        assert.equal(badge().textContent, old);
+        f.fire('.sdg-editor-ta', '光 🌙\n影', 'input');
+        assert.equal(badge().textContent, '5 字符');
+        f.$('.sdg-editor-save').click();
+        assert.equal(promptCount(f, id), '5 字符');
+        assert.equal(f.$('#' + id).value, '光 🌙\n影');
+        open('sdg-rules');
+        assert.equal(badge().hidden, true);
+        f.$('.sdg-editor-cancel').click();
+    });
+}
 
 test('自动追加的公共块也填六层，五个栏位的模板把服装并入人物，预设原文不变', t => {
     const f = withBlock(t, '{Description}');
