@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.72
+ *  咕叽画室 · DrawGen v1.8.73
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,10 +158,13 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.72";
+    const VERSION = "1.8.73";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
+    const LATENT_ORIGIN = "https://latent.moe";
+    const LATENT_MODEL = "MOSS-Image";
+    const LATENT_SIZES = { portrait: "928x1536", square: "1024x1024", landscape: "1536x928" };
 
     /* ============================================================
        常量与默认设置
@@ -233,6 +236,7 @@
         anchorsJson: "", anchorsId: "",  // 角色锚点预设
         cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors } }
         grokSize: "1024x1024",
+        latentSteps: "4", latentSeed: "",
         genQuality: "",            // 画质参数：GPT 2.5 系 low/medium/high/xhigh/max；Grok low/medium/auto；留空不发送（随站点档案保存）
         genChannel: "auto",        // 生图通道：auto=先 chat 失败退 images | chat=只用 chat/completions | images=只用 images/generations（随站点档案保存）
         genResponseFormat: "b64_json", // images/generations 返回格式：b64_json=图片数据 | url=图片链接（随站点档案保存）
@@ -1600,7 +1604,8 @@
        ============================================================ */
     const PROF_FIELDS = {
         ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel", tvModel: "tvModel", tvProfile: "tvProfile" },
-        gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy" }
+        gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy",
+            latentSteps: "latentSteps", latentSeed: "latentSeed" }
     };
     /* 提取站点三种接口各有各的模型：OpenAI 兼容存 model / models，Vertex 直连存 vxModel / vxModels，
        酒馆 API 存 tvModel / tvModels —— 接口来回切，各自填过的都还在。 */
@@ -1903,12 +1908,15 @@
             return;
         }
     }
-    function addProfile(kind) {
+    function addProfile(kind, latent = false) {
         const list = getProfiles(kind);
-        const name = window.prompt("新站点名字", "站点" + (list.length + 1));
+        const name = latent ? "Latent" : window.prompt("新站点名字", "站点" + (list.length + 1));
         if (name === null) return;
         const p = { id: newId(), name: String(name).trim() || "站点" + (list.length + 1), endpoint: "", key: "", model: "", models: [] };
-        if (kind === "gen") {
+        if (latent) {
+            Object.assign(p, { endpoint: LATENT_ORIGIN, model: LATENT_MODEL, size: LATENT_SIZES.portrait,
+                latentSteps: DEFAULTS.latentSteps, latentSeed: "", proxy: false });
+        } else if (kind === "gen") {
             const c = cfg();
             p.size = c.grokSize || "1024x1024";
             p.quality = c.genQuality || "";
@@ -1921,7 +1929,7 @@
         applyProfile(kind, p);
         saveProfiles(kind, list);
         refreshSiteUI(kind);
-        setStatus("已新建站点「" + p.name + "」，填地址和 Key", C_OK);
+        setStatus(latent ? "填好 Key 后点「测试连接」查看队列" : "已新建站点「" + p.name + "」，填地址和 Key", C_OK);
     }
     function renameProfile(kind) {
         const list = getProfiles(kind), cur = activeProfile(kind);
@@ -3939,6 +3947,9 @@
         }
         const resp = await fetchWithTimeout(target, { headers: headers, signal: signal, credentials: credentials }, timeoutMs || 120000);
         if (!resp.ok) throw new Error((viaProxy ? "酒馆代理 HTTP " : "HTTP ") + resp.status + (viaProxy && resp.status === 404 ? "（酒馆 config.yaml 里 enableCorsProxy 没打开）" : ""));
+        return readImageBlob(resp);
+    }
+    async function readImageBlob(resp) {
         const blob = await resp.blob();
         if (!blob || !blob.size) throw new Error("下载内容为空");
         const type = await imageBlobType(blob);
@@ -4389,7 +4400,7 @@
             }).slice(0, 1600);
         } catch (e) { return String(result).slice(0, 300); }
     }
-    function yeeMagineWait(ms, ctl) {
+    function waitForGenPoll(ms, ctl) {
         return new Promise(function (resolve, reject) {
             const signal = ctl.signal;
             let timer = null;
@@ -4420,7 +4431,7 @@
                 /* 查询失败不会再次 POST。限流或服务端错误只重查同一个任务。 */
                 if ((resp.status === 429 || resp.status >= 500) && attempt < maxAttempts) {
                     log("YeeMagine 任务查询暂时失败，稍后重查：", resp.status);
-                    await yeeMagineWait(2000, ctl);
+                    await waitForGenPoll(2000, ctl);
                     continue;
                 }
                 throw new Error("YeeMagine 任务查询 " + siteErrorBrief(resp.status, text));
@@ -4441,16 +4452,210 @@
                 log("YeeMagine 任务状态：", status || "处理中", "task=" + taskId);
                 setStatus("公益站任务" + (status ? "（" + status + "）" : "") + "正在生图，等待结果…", C_DIM);
             }
-            if (attempt < maxAttempts) await yeeMagineWait(2000, ctl);
+            if (attempt < maxAttempts) await waitForGenPoll(2000, ctl);
         }
         throw new Error("生图任务等待超时（" + ctl.timeoutSec + " 秒），未重复提交生图，以免重复扣费");
+    }
+
+    /* Latent 固定用 MOSS-Image。浏览器直连走官方同步接口，避免私有 /media 的跨域鉴权限制。
+       已开酒馆代理时使用原生异步接口，能查询进度和取消。两种通道都不自动重投。 */
+    function isLatentSite(endpoint) {
+        try {
+            const u = new URL(String(endpoint || "").trim());
+            return u.origin === LATENT_ORIGIN && !u.username && !u.password && !u.search && !u.hash
+                && /^\/(?:api(?:\/generate|\/novelai(?:\/ai\/generate-image)?)?|v1)?\/?$/.test(u.pathname);
+        } catch (e) { return false; }
+    }
+    function latentResolution(size) {
+        const match = /^(\d+)\s*[x×*:]\s*(\d+)$/i.exec(String(size || "").trim());
+        if (!match) return "portrait";
+        const w = Number(match[1]), h = Number(match[2]);
+        return w === h ? "square" : w > h ? "landscape" : "portrait";
+    }
+    function latentParameters(c, text) {
+        const prompt = String(text || "").trim();
+        if (!prompt || prompt.length > 2000) throw new Error("Latent 提示词含画风共 " + prompt.length + " 字符，请控制在 1–2000 字符");
+        const steps = Number(c.latentSteps || DEFAULTS.latentSteps);
+        if (!Number.isInteger(steps) || steps < 4 || steps > 8) throw new Error("Latent 步数请选择 4–8");
+        const body = { prompt, resolution: latentResolution(c.grokSize), steps };
+        const seed = String(c.latentSeed ?? "").trim();
+        if (seed) {
+            if (!/^\d+$/.test(seed) || !Number.isSafeInteger(Number(seed))) throw new Error("Latent 种子须为 0–9007199254740991 的整数，留空随机");
+            body.seed = Number(seed);
+        }
+        return body;
+    }
+    function latentKey(c) {
+        const key = String(c.genKey || "").trim().replace(/^Bearer\s+/i, "");
+        if (!key) throw new Error("请先填写 Latent API Key");
+        if (!key.startsWith("lat_sk_")) throw new Error("请使用 Latent 的 lat_sk_ 开头的 API Key");
+        return key;
+    }
+    function misplacedLatentKey(c) {
+        return /^\s*(?:Bearer\s+)?lat_sk_/i.test(c.genKey || "") && !isLatentSite(c.genEndpoint);
+    }
+    async function latentRequest(c, path, { signal, body, timeout, media, idempotencyKey } = {}) {
+        const headers = { Authorization: "Bearer " + latentKey(c) };
+        const options = { method: "GET", headers, signal, credentials: "omit", cache: "no-store" };
+        if (body) {
+            options.method = "POST";
+            headers["Content-Type"] = "application/json";
+            if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+            options.body = JSON.stringify(body);
+        }
+        const response = await fetchImageSiteApi(LATENT_ORIGIN + "/api/" + path, options, timeout, c.genProxy);
+        if (response.ok && media) return response;
+        const data = safeJson(await response.text(), null);
+        if (!response.ok) {
+            const messages = {
+                400: "请检查提示词和参数", 401: "API Key 无效或已撤销", 402: "本周生图额度已用完",
+                403: "请检查设计师账号权限", 409: "账号还有任务在运行，请稍后再试", 422: "生图参数超出范围",
+                429: "账号有进行中的任务或队列已满", 503: "队列已满，请稍后再试",
+                504: "等待超时，任务可能仍在运行，请到 Latent 查看作品"
+            };
+            const reason = data?.error === "quota_exhausted" ? messages[402]
+                : response.status === 404 && c.genProxy && !data ? "请检查酒馆是否开启了 enableCorsProxy"
+                : messages[response.status] || String(data?.message || data?.error || "请求失败").slice(0, 120);
+            const error = new Error("Latent " + response.status + "：" + reason);
+            error.status = response.status;
+            error.retryAfter = Number(response.headers?.get?.("Retry-After")) || 0;
+            throw error;
+        }
+        if (!data || typeof data !== "object") throw new Error("Latent 没有返回有效的任务信息");
+        return data;
+    }
+    async function latentCapacity(c, signal) {
+        const info = await latentRequest(c, "generate/status", { signal, timeout: signal ? 0 : 30000 });
+        if (!Number.isInteger(info.workersOnline) || info.workersOnline < 0 || !Number.isInteger(info.queued)) {
+            throw new Error("无法识别 Latent 队列状态");
+        }
+        return info;
+    }
+
+    /* 只读官方单图 ZIP 的 image_0.png。大小从中央目录取，兼容流式 ZIP 的数据描述符。 */
+    async function latentPng(response) {
+        const limit = 32 * 1024 * 1024;
+        const blob = await response.blob();
+        const invalid = () => new Error("Latent 已返回结果，但压缩包中没有可用的原图，请到站点查看作品");
+        if (blob.size < 22 || blob.size > limit) throw invalid();
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const view = new DataView(bytes.buffer);
+        const u16 = i => view.getUint16(i, true), u32 = i => view.getUint32(i, true);
+        const end = bytes.length - 22;
+        if (u32(end) !== 0x06054b50 || u16(end + 10) !== 1) throw invalid();
+        const dir = u32(end + 16);
+        if (dir + 46 > end || u32(dir) !== 0x02014b50 || (u16(dir + 8) & 1)) throw invalid();
+        const file = u32(dir + 42), packed = u32(dir + 20), size = u32(dir + 24), method = u16(dir + 10);
+        if (file + 30 > dir || u32(file) !== 0x04034b50 || !size || size > limit ||
+            u16(dir + 28) !== 11 || String.fromCharCode(...bytes.subarray(dir + 46, dir + 57)) !== "image_0.png") throw invalid();
+        const start = file + 30 + u16(file + 26) + u16(file + 28);
+        if (start + packed > dir) throw invalid();
+        let png = bytes.subarray(start, start + packed);
+        if (method === 8) {
+            if (typeof DecompressionStream === "undefined") throw new Error("浏览器不支持解压，请到 Latent 查看原图或更新浏览器");
+            const reader = blob.slice(start, start + packed).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+            png = new Uint8Array(size);
+            let offset = 0;
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                if (offset + value.length > size) { await reader.cancel(); throw invalid(); }
+                png.set(value, offset);
+                offset += value.length;
+            }
+            if (offset !== size) throw invalid();
+        } else if (method !== 0 || packed !== size) throw invalid();
+        if (String.fromCharCode(...png.subarray(0, 8)) !== "\x89PNG\r\n\x1a\n") throw invalid();
+        return blobToDataURL(new Blob([png], { type: "image/png" }));
+    }
+
+    async function latentDirect(c, params, ctl) {
+        const [width, height] = LATENT_SIZES[params.resolution].split("x").map(Number);
+        /* 沿用兼容协议的示例模型字段，Latent 实际只运行自己的 MOSS-Image。 */
+        const body = { input: params.prompt, model: "nai-diffusion-4-5-full",
+            parameters: { width, height, steps: params.steps, seed: params.seed, n_samples: 1 } };
+        setStatus("Latent 正在生成，等待返回原图…", C_DIM);
+        const response = await latentRequest(c, "novelai/ai/generate-image", { body, signal: ctl.signal, media: true });
+        return latentPng(response);
+    }
+
+    async function latentJob(c, body, ctl) {
+        const signal = ctl.signal;
+        let job = await latentRequest(c, "generate", { signal, body, idempotencyKey: newId() });
+        if (!job.id) throw new Error("Latent 未返回任务号，请在站点确认任务，避免重复提交");
+        const path = "generate/" + encodeURIComponent(job.id);
+        try {
+            while (["queued", "leased", "running"].includes(job.status)) {
+                const progress = Number.isFinite(job.progress) ? " " + job.progress + "%" : "";
+                setStatus(job.status === "queued" ? "Latent 排队中，前方 " + (job.queuePosition ?? "—") + " 个任务"
+                    : "Latent 正在生成" + progress + "…", C_DIM);
+                await waitForGenPoll(2000, ctl);
+                try {
+                    job = await latentRequest(c, path, { signal });
+                } catch (e) {
+                    if (e.status !== 429 && !(e.status >= 500) && !(e instanceof TypeError)) throw e;
+                    if (e.retryAfter > 0) await waitForGenPoll(e.retryAfter * 1000, ctl);
+                }
+            }
+        } catch (e) {
+            if (signal?.aborted) {
+                /* 取消请求不能沿用已经中止的 signal。 */
+                await latentRequest(c, path + "/cancel", { body: {}, timeout: 5000 }).catch(() => {});
+            }
+            throw e;
+        }
+        if (job.status === "cancelled") throw new Error("Latent 已取消生图");
+        if (job.status === "failed") throw new Error("Latent 生图失败：" + (job.errorCode || "任务失败"));
+        if (job.status !== "succeeded" || !job.artworkId) throw new Error("Latent 未返回作品编号，请到站点查看任务");
+        const media = "media/" + encodeURIComponent(job.artworkId) + "?size=original";
+        try {
+            const response = await latentRequest(c, media, { signal, media: true });
+            return await blobToDataURL(await readImageBlob(response));
+        } catch (e) {
+            throw new Error("Latent 已出图，下载失败，请到站点查看原图。" + e.message);
+        }
+    }
+
+    /* 正文和小手机可能同时调用同一把 Key。按 Key 排队，轮到它才开始计时。 */
+    const latentQueues = new Map();
+    async function generateLatent(c, finalPrompt) {
+        const key = latentKey(c), params = latentParameters(c, finalPrompt);
+        const previous = latentQueues.get(key), epoch = stopEpoch;
+        const task = (async () => {
+            if (previous) await previous.catch(() => {});
+            if (epoch !== stopEpoch) throw new Error("已取消生图");
+            const ctl = createGenController();
+            let submitting = false;
+            try {
+                const info = await latentCapacity(c, ctl.signal);
+                if (!info.workersOnline) throw new Error("Latent 暂无在线生图节点，未提交任务");
+                const stopped = genAbortError(ctl);
+                if (stopped) throw stopped;
+                submitting = true;
+                const image = c.genProxy ? await latentJob(c, params, ctl) : await latentDirect(c, params, ctl);
+                const aborted = genAbortError(ctl);
+                if (aborted) throw aborted;
+                return { image, prompt: finalPrompt, via: "latent" };
+            } catch (e) {
+                if (submitting && !c.genProxy && ctl.signal?.aborted) {
+                    throw new Error((ctl.isTimedOut() ? "Latent 等待超时" : "已停止等待") + "，站点可能继续生图，请先到 Latent 查看作品");
+                }
+                if (submitting && !ctl.signal?.aborted && e.name === "TypeError") {
+                    throw new Error("Latent 连接中断，未重新提交，请先到站点查看作品。" + e.message);
+                }
+                throw genAbortError(ctl) || e;
+            } finally { ctl.dispose(); }
+        })();
+        latentQueues.set(key, task);
+        try { return await task; }
+        finally { if (latentQueues.get(key) === task) latentQueues.delete(key); }
     }
 
     /* 只读联动接口。站点配置留在画室内，外部插件只拿到名单和生成结果。 */
     function listGenerationSites() {
         const active = cfg().genProfileId;
         return getProfiles("gen").map(p => ({
-            id: p.id, name: String(p.name || "未命名站点"), model: String(p.model || ""),
+            id: p.id, name: String(p.name || "未命名站点"), model: isLatentSite(p.endpoint) ? LATENT_MODEL : String(p.model || ""),
             active: p.id === active
         }));
     }
@@ -4467,6 +4672,8 @@
         /* 提交后的查询和重试沿用生图开始时的站点设置。 */
         const c = generationSettings(siteId);
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
+        if (isLatentSite(base)) return generateLatent(c, finalPrompt);
+        if (misplacedLatentKey(c)) throw new Error("Latent Key 仅可用于 " + LATENT_ORIGIN);
         const xiadeng = isXiadengSite(base);
         requireGenModel(c.genModel, xiadeng);
         if (!base) throw new Error("请先填写生图 API 地址");
@@ -6702,6 +6909,19 @@
                     field("地址", textInput("sdg-gen-endpoint", "genEndpoint", "https://api.xxx.com/v1"), "link") +
                     field("Key", textInput("sdg-gen-key", "genKey", "", "password"), "key") +
                     modelRowHTML("gen") + '</div>' +
+                    '<div id="sdg-latent-fields">' +
+                        field("画幅", '<select id="sdg-latent-size" aria-label="画幅">' +
+                            Object.entries(LATENT_SIZES).map(([value, size]) => '<option value="' + value + '">' +
+                                ({ portrait: "竖图", square: "方图", landscape: "横图" })[value] + ' · ' + size.replace("x", "×") + '</option>').join("") +
+                        '</select>') +
+                        '<div class="sdg-grid2" id="sdg-latent-params">' +
+                            field("步数", '<select id="sdg-latent-steps" aria-label="步数">' +
+                                [4, 5, 6, 7, 8].map(n => '<option>' + n + '</option>').join("") + '</select>') +
+                            field("种子", '<input id="sdg-latent-seed" type="text" inputmode="numeric" aria-label="种子" placeholder="留空随机">') +
+                        '</div>' +
+                        '<div class="sdg-hint" id="sdg-latent-hint"></div>' +
+                    '</div>' +
+                    '<div id="sdg-gen-default-fields">' +
                     field("尺寸", textInput("sdg-grok-size", "grokSize", "1024x1024")) +
                     field("画质 quality", '<select id="sdg-gen-quality">' +
                         '<option value=""' + (!cfg().genQuality ? " selected" : "") + '>（不发送，站点默认）</option>' +
@@ -6721,6 +6941,7 @@
                         '<option value="b64_json"' + (cfg().genResponseFormat !== "url" ? " selected" : "") + '>b64_json（图片数据）</option>' +
                         '<option value="url"' + (cfg().genResponseFormat === "url" ? " selected" : "") + '>url（图片链接）</option>' +
                     '</select><div class="sdg-hint">用于 images/generations；站点只支持 url 时请选择 url，随站点档案保存</div>') +
+                    '</div>' +
 
                     '<h5>' + glyph("misc") + '自动化</h5>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
@@ -7058,18 +7279,30 @@
         const pre = kind === "gen" ? "#sdg-gen" : "#sdg-ext";
         const on = function (sel, ev, fn) { const el = q(sel); if (el) el.addEventListener(ev, fn); };
 
-        on(pre + "-site", "change", function (e) { switchProfile(kind, e.target.value); });
+        on(pre + "-site", "change", function (e) {
+            if (kind === "gen" && e.target.value === "__add_latent__") addProfile(kind, true);
+            else switchProfile(kind, e.target.value);
+        });
         on(pre + "-site-add", "click", function () { addProfile(kind); });
         on(pre + "-site-ren", "click", function () { renameProfile(kind); });
         on(pre + "-site-del", "click", function () { delProfile(kind); });
 
-        on(pre + "-endpoint", "change", function (e) { saveProfileField(kind, "endpoint", e.target.value); });
+        on(pre + "-endpoint", "change", function (e) {
+            saveProfileField(kind, "endpoint", e.target.value);
+            if (kind === "gen") refreshSiteUI(kind);
+        });
         on(pre + "-key", "change", function (e) { saveProfileField(kind, "key", e.target.value); });
         if (kind === "gen") {
             on("#sdg-grok-size", "change", function (e) { saveProfileField("gen", "size", e.target.value); });
+            on("#sdg-latent-size", "change", function (e) { saveProfileField("gen", "size", LATENT_SIZES[e.target.value]); });
+            on("#sdg-latent-steps", "change", function (e) { saveProfileField("gen", "latentSteps", e.target.value); });
+            on("#sdg-latent-seed", "change", function (e) { saveProfileField("gen", "latentSeed", e.target.value.trim()); });
             on("#sdg-gen-quality", "change", function (e) { saveProfileField("gen", "quality", e.target.value); });
             on("#sdg-gen-channel", "change", function (e) { saveProfileField("gen", "channel", e.target.value); setStatus("生成通道已改为：" + e.target.value, C_OK); });
-            on("#sdg-gen-proxy", "change", function (e) { saveProfileField("gen", "proxy", e.target.checked); });
+            on("#sdg-gen-proxy", "change", function (e) {
+                saveProfileField("gen", "proxy", e.target.checked);
+                if (isLatentSite(cfg().genEndpoint)) refreshLatentUI(true);
+            });
             on("#sdg-gen-response-format", "change", function (e) {
                 const v = e.target.value === "url" ? "url" : "b64_json";
                 saveProfileField("gen", "responseFormat", v);
@@ -7119,7 +7352,11 @@
             const inp = q(pre + "-model");
             showModelInput(kind, !(inp && inp.classList.contains("on")));
         });
-        on(pre + "-fetch-models", "click", function () { fetchModels(kind); });
+        on(pre + "-fetch-models", "click", function () {
+            if (kind === "gen" && isLatentSite(cfg().genEndpoint)) {
+                window.open(LATENT_ORIGIN + "/dashboard/keys", "_blank", "noopener,noreferrer");
+            } else fetchModels(kind);
+        });
         on(pre + "-test", "click", function () { kind === "gen" ? testGenConnection() : testExtConnection(); });
 
         refreshSiteUI(kind);
@@ -7127,6 +7364,24 @@
     function showModelInput(kind, v) {
         const inp = q((kind === "gen" ? "#sdg-gen" : "#sdg-ext") + "-model");
         if (inp) { inp.classList.toggle("on", !!v); if (v) inp.focus(); }
+    }
+    function refreshLatentUI(latent) {
+        const c = cfg();
+        setCss(q("#sdg-latent-fields"), "display", latent ? "" : "none");
+        setCss(q("#sdg-gen-default-fields"), "display", latent ? "none" : "");
+        setCss(q("#sdg-gen-model-edit"), "display", latent ? "none" : "");
+        setCss(q("#sdg-gen-retry")?.closest("label"), "display", latent ? "none" : "");
+        q("#sdg-gen-fetch-models").innerHTML = latent ? glyph("key") + "获取 Key" : glyph("model") + "拉取模型";
+        q("#sdg-gen-test").innerHTML = glyph("test") + (latent ? "测试连接" : "测试生图");
+        q("#sdg-gen-key").placeholder = latent ? "lat_sk_…" : "";
+        if (!latent) return;
+        showModelInput("gen", false);
+        q("#sdg-latent-size").value = latentResolution(c.grokSize);
+        q("#sdg-latent-steps").value = c.latentSteps || DEFAULTS.latentSteps;
+        q("#sdg-latent-seed").value = c.latentSeed ?? "";
+        q("#sdg-latent-hint").textContent = c.genProxy
+            ? "酒馆代理 · 可查看排队进度，停止时会请求取消任务。"
+            : "直连 · 停止等待后，站点仍可能继续生图。";
     }
     /* 站点下拉 + 该站点的地址/Key/模型 一起刷新到界面 */
     function refreshSiteUI(kind) {
@@ -7137,6 +7392,10 @@
             sel.innerHTML = list.map(function (p) {
                 return '<option value="' + esc(p.id) + '"' + (p.id === cur.id ? " selected" : "") + '>' + esc(p.name || "未命名") + '</option>';
             }).join("");
+            /* 选择后才写入独立档案。升级不改原站点，删除后也能重新添加。 */
+            if (kind === "gen" && !list.some(p => isLatentSite(p.endpoint))) {
+                sel.insertAdjacentHTML("beforeend", '<option value="__add_latent__">＋ Latent · ' + LATENT_MODEL + '</option>');
+            }
         }
         const c = cfg();
         const ep = q(pre + "-endpoint"); if (ep) ep.value = c[kind === "gen" ? "genEndpoint" : "extEndpoint"] || "";
@@ -7160,12 +7419,20 @@
             const chn = q("#sdg-gen-channel"); if (chn) chn.value = c.genChannel || "auto";
             const rf = q("#sdg-gen-response-format"); if (rf) rf.value = c.genResponseFormat === "url" ? "url" : "b64_json";
             const proxy = q("#sdg-gen-proxy"); if (proxy) proxy.checked = !!c.genProxy;
+            refreshLatentUI(isLatentSite(c.genEndpoint));
         }
         renderModelSelect(kind);
     }
     function renderModelSelect(kind) {
         const sel = q((kind === "gen" ? "#sdg-gen" : "#sdg-ext") + "-model-sel");
         if (!sel) return;
+        if (kind === "gen") {
+            sel.disabled = isLatentSite(cfg().genEndpoint);
+            if (sel.disabled) {
+                sel.innerHTML = '<option>' + LATENT_MODEL + '</option>';
+                return;
+            }
+        }
         const cur = curModel(kind);
         const models = (activeProfile(kind)[modelsField(kind)] || []).slice();
         if (cur && models.indexOf(cur) < 0) models.unshift(cur);
@@ -7207,6 +7474,11 @@
         const endpoint = kind === "gen" ? c.genEndpoint : c.extEndpoint;
         const key = kind === "gen" ? c.genKey : c.extKey;
         if (!endpoint) { setStatus("请先填写 API 地址", C_ERR); return; }
+        if (kind === "gen" && isLatentSite(endpoint)) {
+            setStatus("Latent 固定使用 " + LATENT_MODEL + "，无需拉取模型", C_OK);
+            return;
+        }
+        if (kind === "gen" && misplacedLatentKey(c)) { setStatus("Latent Key 仅可用于 " + LATENT_ORIGIN, C_ERR); return; }
         if (kind === "gen" && isXiadengSite(endpoint)) {
             setStatus("虾蹬画站请手填模型 " + XIADENG_MODELS.join(" 或 ") + "（该站未提供模型列表）", C_WARN);
             return;
@@ -7304,9 +7576,18 @@
         }
     }
     async function testGenConnection() {
-        const c = cfg();
+        const c = generationSettings();
         try {
             if (!c.genEndpoint) throw new Error("请先填写生图 API 地址");
+            if (isLatentSite(c.genEndpoint)) {
+                setStatus("正在检查 Latent 连接与排队情况…", C_DIM);
+                const info = await latentCapacity(c);
+                if (c.genProfileId !== cfg().genProfileId) return;
+                setStatus("Latent 连接成功，在线节点 " + info.workersOnline + "，排队 " + info.queued + "（未生图）",
+                    info.workersOnline ? C_OK : C_WARN);
+                return;
+            }
+            if (misplacedLatentKey(c)) throw new Error("Latent Key 仅可用于 " + LATENT_ORIGIN);
             const xiadeng = isXiadengSite(c.genEndpoint);
             requireGenModel(c.genModel, xiadeng);
             if (xiadeng) {
@@ -7338,6 +7619,7 @@
             }
             setStatus("连接成功 ✓（站点可达；未生成图片，不扣费）", C_OK);
         } catch (e) {
+            if (c.genProfileId !== cfg().genProfileId) return;
             setStatus("生图连接失败：" + (e && e.message || e), C_ERR);
         }
     }

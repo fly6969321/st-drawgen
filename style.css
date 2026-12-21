@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.72 */
+/* 咕叽画室 · DrawGen v1.8.73 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -677,6 +677,9 @@
 }
 /* align-items:end → 格子里的输入框一律贴底对齐，标签换几行都不会把输入框顶歪 */
 .sdg-grid2 { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; align-items: end !important; }
+#sdg-latent-params { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) !important; }
+#sdg-latent-hint { margin-top: 6px !important; line-height: 1.5 !important; }
+#sdg-panel #sdg-gen-model-sel:disabled { background-image: none !important; opacity: 1 !important; }
 
 #sdg-panel input[type="text"],
 #sdg-panel input[type="password"],
