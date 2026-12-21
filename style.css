@@ -902,6 +902,17 @@
 .sdg-editor-label .sdg-glyph { color: var(--sdg-accent) !important; }
 .sdg-pane h5 .sdg-glyph, .sdg-field > label .sdg-glyph { color: var(--sdg-ok) !important; }
 .sdg-field > label .sdg-glyph { width: 14px !important; height: 14px !important; margin-right: 4px !important; }
+/* 生图四行借用卡片左侧留白放图标底色，标签和输入框保持原位。 */
+#sdg-pane-gen .sdg-connections .sdg-field > label .sdg-glyph {
+    width: 20px !important; height: 20px !important; padding: 3px !important;
+    margin: 0 3px 0 -5px !important; border-radius: 6px !important;
+    background: var(--sdg-matcha-soft) !important;
+    color: var(--sdg-matcha-ink) !important;
+}
+#sdg-pane-gen .sdg-connections .sdg-field:nth-child(odd) > label .sdg-glyph {
+    background: var(--sdg-berry-soft) !important;
+    color: var(--sdg-berry-ink) !important;
+}
 .sdg-main-btns button:enabled:active, .sdg-minibtn:enabled:active { transform: translateY(1px) !important; }
 #sdg-panel label.sdg-chk:not(.sdg-layered-bar) { padding: 2px 0 !important; }
 #sdg-panel label.sdg-chk:not(.sdg-layered-bar):hover { color: var(--sdg-accent) !important; }
