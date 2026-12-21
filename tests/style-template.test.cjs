@@ -192,20 +192,32 @@ test('1.8.24 及以前导出的画风包（前缀 / 后缀两格）照样能导'
     assert.equal(f.style('旧包2').value, 'Setting: {Env}\nx');
 });
 
-test('分层提取开关和分层内容在同一个折叠栏里；关掉开关只藏内容', t => {
+test('分层提取开关只在折叠标题中出现一次，切换开关不改变折叠状态', t => {
     const f = fixture(t, { layered: true });
     const fold = f.$('#sdg-layers').closest('details.sdg-fold');
     assert.equal(fold.getAttribute('data-fold'), 'layers');
     assert.equal(fold.open, false);
     assert.equal(f.$('#sdg-layers-wrap').style.display, '');
-    assert.equal(f.$('#sdg-layered').closest('details'), fold, '分层开关在「分层提取」折叠栏里');
+    const el = f.$('#sdg-layered');
+    assert.equal(fold.querySelectorAll('#sdg-layered').length, 1);
+    assert.equal(el.closest('summary'), fold.querySelector('summary'));
+    assert.equal(el.getAttribute('role'), 'switch');
+    assert.equal(el.getAttribute('aria-label'), '分层提取');
     assert.equal(fold.querySelector('summary').textContent, '分层提取');
-    assert.equal(f.$('#sdg-layers-wrap').contains(f.$('#sdg-layered')), false, '关掉后开关自己还看得见');
+    assert.equal(fold.querySelector('.sdg-layered-bar'), null);
+    el.click();
+    assert.equal(f.settings.layered, false);
+    assert.equal(fold.open, false);
+    el.closest('label').click();
+    assert.equal(f.settings.layered, true);
+    assert.equal(fold.open, false);
     fold.open = true; fold.dispatchEvent(new f.w.Event('toggle'));
     assert.equal(f.settings.foldsOpen.layers, true);
-    const el = f.$('#sdg-layered'); el.checked = false; el.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    el.click();
+    assert.equal(fold.open, true);
     assert.equal(f.$('#sdg-layers-wrap').style.display, 'none');
-    el.checked = true; el.dispatchEvent(new f.w.Event('change', { bubbles: true }));
+    el.click();
+    assert.equal(fold.open, true);
     assert.equal(f.$('#sdg-layers-wrap').style.display, '');
     assert.equal(fixture(t, clone(f.settings)).$('details[data-fold="layers"]').open, true);
     assert.equal(fixture(t, { layered: false }).$('#sdg-layers-wrap').style.display, 'none');

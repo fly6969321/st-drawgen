@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.71
+ *  咕叽画室 · DrawGen v1.8.72
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.71";
+    const VERSION = "1.8.72";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -6653,9 +6653,9 @@
     }
 
     /* 提取页分区：点标题收起 / 展开，开合状态记住 */
-    function foldHTML(id, title, inner) {
+    function foldHTML(id, title, inner, control = "") {
         const open = !!(cfg().foldsOpen && cfg().foldsOpen[id]);
-        return '<details class="sdg-fold" data-fold="' + id + '"' + (open ? " open" : "") + '><summary><span class="sdg-fold-label"><span class="sdg-fold-icon">' + glyph(id) + '</span>' + title + '</span></summary><div class="sdg-fold-body">' + inner + '</div></details>';
+        return '<details class="sdg-fold" data-fold="' + id + '"' + (open ? " open" : "") + '><summary><span class="sdg-fold-label"><span class="sdg-fold-icon">' + glyph(id) + '</span>' + title + '</span>' + control + '</summary><div class="sdg-fold-body">' + inner + '</div></details>';
     }
     function bindFolds() {
         qa("#sdg-panel details.sdg-fold").forEach(function (d) {
@@ -6677,7 +6677,6 @@
         return '' +
         '<div id="sdg-panel-head">' +
             '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>v' + VERSION + '</small></span></span>' +
-            '<span class="sdg-title-art" aria-hidden="true"></span>' +
             '<span class="sdg-head-r">' +
                 '<label class="sdg-power-hit" title="插件总开关（开启 / 关闭）"><input type="checkbox" role="switch" aria-label="插件总开关" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + '></label>' +
                 '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + chickIcon() + '</button>' +
@@ -6757,13 +6756,15 @@
                         '</div>' +
                         '</div>' +
                         foldHTML("layers", "分层提取",
-                            '<label class="sdg-chk sdg-layered-bar" id="sdg-layered-bar"><span class="sdg-layered-txt">分层提取</span><input type="checkbox" id="sdg-layered"' + (cfg().layered ? " checked" : "") + '></label>' +
                             '<div id="sdg-layers-wrap"' + (cfg().layered ? "" : ' style="display:none !important"') + '>' +
                                 '<div id="sdg-layers">' +
                                     '<div class="sdg-hint">锁住的层下次不重提；环境 / 氛围 / 服装没变化时自动沿用上一楼；↻ 只重摇这一层</div>' +
                                     layerRowsHTML() +
                                 '</div>' +
-                            '</div>') +
+                            '</div>',
+                            '<label class="sdg-power-hit" title="分层提取">' +
+                                '<input type="checkbox" role="switch" id="sdg-layered" aria-label="分层提取" aria-controls="sdg-layers-wrap"' + (cfg().layered ? " checked" : "") + '>' +
+                            '</label>') +
                     '</div>' +
 
                     /* —— 各功能分区：点标题收起 / 展开 —— */
@@ -6908,9 +6909,7 @@
         q("#sdg-layered").addEventListener("change", function (ev) {
             save("layered", ev.target.checked);
             setCss(q("#sdg-layers-wrap"), "display", ev.target.checked ? "" : "none");
-            const bar = q("#sdg-layered-bar"); if (bar) bar.classList.toggle("sdg-on", !!ev.target.checked);
         });
-        const sdgLBar = q("#sdg-layered-bar"); if (sdgLBar) sdgLBar.classList.toggle("sdg-on", !!cfg().layered);
         qa(".sdg-lock-chk").forEach(function (el) {
             el.addEventListener("change", function () {
                 const lk = Object.assign({}, layerLocks());

@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.71 */
+/* 咕叽画室 · DrawGen v1.8.72 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -308,9 +308,9 @@
 #sdg-panel.show { display: flex !important; }
 #sdg-panel * { box-sizing: border-box !important; }
 
-/* 画室顶栏。窄屏先缩短笔触，开关与三个圆钮保留各自的点击区域。 */
+/* 画室顶栏。开关与三个圆钮保留各自的点击区域。 */
 #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, #465f40, #405539 47%, #803e59 95%) !important;
+    --sdg-head-wash: linear-gradient(112deg, var(--sdg-matcha) 18%, #405539 47%, #803e59 95%) !important;
     --sdg-head-glass: #fffcf414 !important;
     --sdg-head-edge: #f8efd94d !important;
     --sdg-head-track: #e199ae !important;
@@ -326,7 +326,7 @@
     user-select: none !important;
 }
 #sdg-panel[data-theme="day"] #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, #d5eab8, #e8f2d6 47%, #ffbfd1 95%) !important;
+    --sdg-head-wash: linear-gradient(112deg, var(--sdg-matcha) 18%, #d9ecc1 47%, #ffbfd1 95%) !important;
     --sdg-head-glass: #fffdf6b8 !important;
     --sdg-head-edge: #86996952 !important;
     --sdg-head-track: var(--sdg-check) !important;
@@ -354,12 +354,6 @@
     color: var(--sdg-dim) !important;
     opacity: 1 !important; letter-spacing: .4px !important;
 }
-.sdg-title-art {
-    flex: 0 1 68px !important;
-    height: 34px !important; min-width: 0 !important;
-    background: url("./assets/brush.svg") center / contain no-repeat !important;
-    pointer-events: none !important;
-}
 .sdg-head-r { gap: 8px !important; margin-left: auto !important; }
 .sdg-iconbtn, .sdg-power-hit {
     display: inline-grid !important;
@@ -381,7 +375,7 @@
 .sdg-iconbtn .sdg-glyph { width: 17px !important; height: 17px !important; }
 .sdg-iconbtn:hover { border-color: currentColor !important; }
 .sdg-power-hit { width: 34px !important; }
-#sdg-panel #sdg-panel-head input.sdg-topswitch {
+#sdg-panel .sdg-power-hit input[type="checkbox"] {
     appearance: none !important;
     -webkit-appearance: none !important;
     width: 29px !important; min-width: 29px !important; max-width: 29px !important;
@@ -393,8 +387,8 @@
     cursor: pointer !important;
     transition: background-position .15s !important;
 }
-#sdg-panel #sdg-panel-head input.sdg-topswitch:checked {
-    background-color: var(--sdg-head-track) !important;
+#sdg-panel .sdg-power-hit input[type="checkbox"]:checked {
+    background-color: var(--sdg-head-track, var(--sdg-check)) !important;
     background-position: 16px center !important;
 }
 #sdg-ball-toggle .sdg-chick { width: 23px !important; height: 23px !important; }
@@ -539,6 +533,14 @@
 .sdg-fold > summary:hover { color: var(--sdg-accent) !important; }
 .sdg-fold[open] > summary::after { transform: rotate(45deg) !important; }
 .sdg-fold > .sdg-fold-body { padding: 0 14px 12px !important; }
+/* 分层开关与顶栏同尺寸，额外留出手指点按范围和右侧折叠箭头的间距。 */
+.sdg-fold > summary .sdg-power-hit {
+    margin: 0 4px 0 auto !important;
+    width: 38px !important; height: 34px !important;
+    flex: none !important;
+}
+.sdg-fold[data-fold="layers"] > .sdg-fold-body { padding-block: 0 !important; }
+#sdg-layers-wrap { padding: 8px 0 12px !important; }
 .sdg-fold #sdg-layers { padding: 0 !important; border: 0 !important; background: none !important; }
 
 /* —— 分层工作区 —— */
@@ -733,59 +735,6 @@
     background: radial-gradient(circle, #fffaf1 4.5px, transparent 5.5px) right 1px center / 12px 12px no-repeat, var(--sdg-check) !important;
 }
 
-/* —— 分层提取：开关和标题共用提取页的强调色 —— */
-#sdg-panel label.sdg-layered-bar {
-    width: 100% !important;
-    box-sizing: border-box !important;
-    margin: 10px 0 2px !important;
-    padding: 8px 12px !important;
-    border-radius: 12px !important;
-    background: var(--sdg-btn) !important;
-    border: 1px solid var(--sdg-field-line) !important;
-    font-size: 13px !important;
-    font-weight: 700 !important;
-    justify-content: space-between !important;
-    transition: background 0.15s, border-color 0.15s, box-shadow 0.15s !important;
-}
-#sdg-panel label.sdg-layered-bar .sdg-layered-txt { color: var(--sdg-fg) !important; letter-spacing: 0.02em !important; }
-#sdg-panel label.sdg-layered-bar.sdg-on {
-    background: var(--sdg-accent-soft) !important;
-    border: 1.5px solid var(--sdg-accent) !important;
-    padding: 7.5px 11.5px !important;
-    box-shadow: 0 0 0 2px var(--sdg-accent-soft) !important;
-}
-#sdg-panel label.sdg-layered-bar.sdg-on .sdg-layered-txt { color: var(--sdg-accent) !important; }
-
-/* 滑动开关本体：input 上不能画伪元素，圆点用径向渐变背景画，靠 background-position 滑动 */
-#sdg-panel label.sdg-layered-bar input#sdg-layered {
-    appearance: none !important;
-    -webkit-appearance: none !important;
-    width: 46px !important;
-    min-width: 46px !important;
-    max-width: 46px !important;
-    height: 26px !important;
-    min-height: 26px !important;
-    max-height: 26px !important;
-    padding: 0 !important;
-    margin: 0 !important;
-    flex: 0 0 auto !important;
-    border: none !important;
-    border-radius: 999px !important;
-    background-color: rgba(128, 128, 128, 0.32) !important;
-    background-image: radial-gradient(circle 10px at 50% 50%, #ffffff 9.5px, rgba(255, 255, 255, 0) 10px) !important;
-    background-size: 20px 20px !important;
-    background-repeat: no-repeat !important;
-    background-position: 3px center !important;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.15) !important;
-    cursor: pointer !important;
-    transition: background-color 0.18s, background-position 0.18s !important;
-}
-#sdg-panel label.sdg-layered-bar input#sdg-layered:checked {
-    background-color: var(--sdg-check) !important;
-    background-position: 23px center !important;
-    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.1) !important;
-}
-
 /* —— 复选框自己画，不让酒馆主题吃掉（之前只剩文字没有框） —— */
 #sdg-panel input[type="checkbox"] {
     appearance: none !important;
@@ -836,7 +785,7 @@
 }
 
 @layer sdg {
-#sdg-panel input[type="checkbox"]:checked {
+#sdg-panel input[type="checkbox"]:checked:not([role="switch"]) {
     background: var(--sdg-check) !important;
     border-color: var(--sdg-check) !important;
     /* 打勾必须用背景 SVG 画：浏览器不在 <input> 上渲染 ::after 伪元素（v1.6.6 同款坑） */
@@ -914,8 +863,8 @@
     color: var(--sdg-berry-ink) !important;
 }
 .sdg-main-btns button:enabled:active, .sdg-minibtn:enabled:active { transform: translateY(1px) !important; }
-#sdg-panel label.sdg-chk:not(.sdg-layered-bar) { padding: 2px 0 !important; }
-#sdg-panel label.sdg-chk:not(.sdg-layered-bar):hover { color: var(--sdg-accent) !important; }
+#sdg-panel label.sdg-chk { padding: 2px 0 !important; }
+#sdg-panel label.sdg-chk:hover { color: var(--sdg-accent) !important; }
 .sdg-work {
     display: flex !important; flex-direction: column !important; gap: 8px !important; margin-bottom: 8px !important;
 }
@@ -1349,7 +1298,6 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 @media (max-width: 350px) {
     #sdg-panel-head { padding-inline: 8px !important; }
-    .sdg-title-art { display: none !important; }
     .sdg-head-r { gap: 4px !important; }
 }
 @media (max-width: 305px) {
