@@ -310,7 +310,7 @@
 
 /* 画室顶栏。窄屏先缩短笔触，开关与三个圆钮保留各自的点击区域。 */
 #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, #465f40, #405539 54%, #673f4c) !important;
+    --sdg-head-wash: linear-gradient(112deg, #465f40, #405539 47%, #803e59 95%) !important;
     --sdg-head-glass: #fffcf414 !important;
     --sdg-head-edge: #f8efd94d !important;
     --sdg-head-track: #e199ae !important;
@@ -326,7 +326,7 @@
     user-select: none !important;
 }
 #sdg-panel[data-theme="day"] #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, #d5eab8, #e8f2d6 54%, #ffe1e9) !important;
+    --sdg-head-wash: linear-gradient(112deg, #d5eab8, #e8f2d6 47%, #ffbfd1 95%) !important;
     --sdg-head-glass: #fffdf6b8 !important;
     --sdg-head-edge: #86996952 !important;
     --sdg-head-track: var(--sdg-check) !important;
@@ -909,7 +909,7 @@
     background: var(--sdg-matcha-soft) !important;
     color: var(--sdg-matcha-ink) !important;
 }
-#sdg-pane-gen .sdg-connections .sdg-field:nth-child(odd) > label .sdg-glyph {
+#sdg-pane-gen .sdg-connections .sdg-field:nth-child(even) > label .sdg-glyph {
     background: var(--sdg-berry-soft) !important;
     color: var(--sdg-berry-ink) !important;
 }
