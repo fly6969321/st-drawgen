@@ -1,6 +1,6 @@
 /*
  * 顶栏开关回归（v1.8.21）
- *  · 顶栏右侧：日夜图标 · 小鸡悬浮球按钮（点一下开/关，关了变暗）· 插件圆形滑块 · ✕ 关闭
+ *  · 顶栏右侧：插件圆形滑块 · 小鸡悬浮球按钮（隐藏时有斜线）· 日夜图标 · ✕ 关闭
  *  · 点击切换、立即落盘；与面板里的勾选框（#sdg-enabled / #sdg-show-ball）互相同步
  */
 const assert = require('node:assert/strict');
@@ -85,6 +85,9 @@ test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名',
     const name = require('../manifest.json').display_name;
     assert.equal(name, '咕叽画室');
     assert.ok(d.querySelector('.sdg-wordmark').textContent.startsWith(name));
+    assert.equal(d.querySelector('.sdg-wordmark small').textContent, 'v' + require('../manifest.json').version);
+    assert.deepEqual(Array.from(d.querySelectorAll('#sdg-panel-head input, #sdg-panel-head button'), el => el.id),
+        ['sdg-power', 'sdg-ball-toggle', 'sdg-theme', 'sdg-panel-close']);
     assert.ok(d.querySelector('.sdgd-brand').textContent.startsWith(name));
     assert.equal(d.querySelector('#sdg-ball').title, name);
     assert.equal(d.querySelector('#sdg-enabled').closest('label').textContent, '启用' + name);
@@ -104,10 +107,10 @@ test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和�
     }
     d.querySelector('#sdg-theme').click();
     assert.equal(d.documentElement.dataset.sdgTheme, 'day');
-    assert.equal(iconOf('#sdg-theme'), '#sdg-g-sun');
+    assert.equal(iconOf('#sdg-theme'), '#sdg-g-moon', '日版显示月亮，点击切换夜版');
     d.querySelector('#sdg-theme').click();
     assert.equal(d.documentElement.dataset.sdgTheme, 'night');
-    assert.equal(iconOf('#sdg-theme'), '#sdg-g-moon');
+    assert.equal(iconOf('#sdg-theme'), '#sdg-g-sun', '夜版显示太阳，点击切换日版');
 });
 
 test('顶栏开关与面板勾选框双向同步（两处都保留）', t => {

@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.69 */
+/* 咕叽画室 · DrawGen v1.8.70 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -308,75 +308,103 @@
 #sdg-panel.show { display: flex !important; }
 #sdg-panel * { box-sizing: border-box !important; }
 
+/* 画室顶栏。窄屏先缩短笔触，开关与三个圆钮保留各自的点击区域。 */
 #sdg-panel-head {
+    --sdg-head-wash: linear-gradient(112deg, #70585f, #614e53 58%, #50434a) !important;
+    --sdg-head-glass: #fff1e512 !important;
+    --sdg-head-edge: #f7d7d34d !important;
+    --sdg-head-track: #da9397 !important;
     display: flex !important;
+    flex: none !important;
     align-items: center !important;
-    justify-content: space-between !important;
-    gap: 6px !important;
-    padding: 7px 10px !important;
-    background: var(--sdg-gen-fill) !important;
+    gap: 8px !important;
+    padding: 12px 15px 10px !important;
+    background: var(--sdg-head-wash) !important;
     border-bottom: 1px solid var(--sdg-line) !important;
     cursor: move !important;
     touch-action: none !important;
     user-select: none !important;
 }
+#sdg-panel[data-theme="day"] #sdg-panel-head {
+    --sdg-head-wash: linear-gradient(112deg, var(--sdg-gen-fill), #fbe5da 55%, #f4d3cf) !important;
+    --sdg-head-glass: #fffaf3ae !important;
+    --sdg-head-edge: #c998944f !important;
+    --sdg-head-track: #b56970 !important;
+}
 .sdg-title, .sdg-wordmark, .sdg-head-r {
     display: inline-flex !important;
     align-items: center !important;
+    flex: none !important;
 }
 .sdg-title { gap: 8px !important; white-space: nowrap !important; }
 .sdg-title .sdg-brand-mark {
-    width: 42px !important; height: 42px !important;
+    width: 38px !important; height: 38px !important;
     background: transparent !important; border: none !important;
 }
 .sdg-wordmark {
     flex-direction: column !important;
     align-items: flex-start !important;
-    gap: 2px !important;
-    font-family: "DrawGen Title", var(--sdg-font) !important;
-    font-size: 15px !important;
-    font-weight: 500 !important;
-    line-height: 1.35 !important;
-    letter-spacing: .025em !important;
+    gap: 1px !important;
+    font: 700 19px/1.2 "DrawGen Title", var(--sdg-font) !important;
+    letter-spacing: 1px !important;
+    color: var(--sdg-rose-ink) !important;
 }
 #sdg-panel-head small {
-    font: 400 10px/1.2 var(--sdg-font) !important;
-    color: var(--sdg-dim) !important; opacity: 1 !important; letter-spacing: .02em !important;
+    font: 400 11px/1.2 var(--sdg-font) !important;
+    color: var(--sdg-dim) !important;
+    opacity: 1 !important; letter-spacing: .4px !important;
 }
-.sdg-head-r { gap: 0 !important; flex: none !important; }
+.sdg-title-art {
+    flex: 0 1 68px !important;
+    height: 34px !important; min-width: 0 !important;
+    background: url("./assets/brush.svg") center / contain no-repeat !important;
+    pointer-events: none !important;
+}
+.sdg-head-r { gap: 8px !important; margin-left: auto !important; }
 .sdg-iconbtn, .sdg-power-hit {
     display: inline-grid !important;
     place-items: center !important;
     width: 32px !important;
-    height: 36px !important;
-    color: var(--sdg-fg2) !important;
-    background: transparent !important;
-    border: none !important;
+    height: 32px !important;
+    margin: 0 !important;
     padding: 0 !important;
-    border-radius: 8px !important;
+    color: var(--sdg-rose-ink) !important;
     cursor: pointer !important;
+    touch-action: manipulation !important;
 }
-.sdg-iconbtn .sdg-glyph { width: 15px !important; height: 15px !important; stroke-width: 1.65 !important; }
-.sdg-iconbtn:hover, .sdg-power-hit:hover { background: var(--sdg-btn) !important; }
-.sdg-power-hit { width: 37px !important; }
+.sdg-iconbtn {
+    position: relative !important;
+    border: 1px solid var(--sdg-head-edge) !important;
+    background: var(--sdg-head-glass) !important;
+    border-radius: 50% !important;
+}
+.sdg-iconbtn .sdg-glyph { width: 17px !important; height: 17px !important; }
+.sdg-iconbtn:hover { border-color: currentColor !important; }
+.sdg-power-hit { width: 34px !important; }
 #sdg-panel #sdg-panel-head input.sdg-topswitch {
     appearance: none !important;
     -webkit-appearance: none !important;
-    width: 25px !important; min-width: 25px !important; max-width: 25px !important;
-    height: 14px !important; min-height: 14px !important; max-height: 14px !important;
+    width: 29px !important; min-width: 29px !important; max-width: 29px !important;
+    height: 17px !important; min-height: 17px !important; max-height: 17px !important;
     margin: 0 !important; padding: 0 !important; border: none !important;
     border-radius: 10px !important;
-    background: radial-gradient(circle, #fffaf1 4.5px, transparent 5.3px) 2px center / 10px 10px no-repeat var(--sdg-field-line) !important;
-    box-shadow: none !important;
+    background: radial-gradient(circle, #fffdf8 5px, transparent 6px) 2px center / 11px 11px no-repeat #988f9399 !important;
+    box-shadow: inset 0 0 0 1px #62303919 !important;
     cursor: pointer !important;
     transition: background-position .15s !important;
 }
 #sdg-panel #sdg-panel-head input.sdg-topswitch:checked {
-    background-color: var(--sdg-check) !important;
-    background-position: 13px center !important;
+    background-color: var(--sdg-head-track) !important;
+    background-position: 16px center !important;
 }
-/* 顶栏悬浮球按钮：关掉时图标变暗 */
-#sdg-panel #sdg-panel-head button.sdg-ball-off { opacity: 0.45 !important; }
+#sdg-ball-toggle .sdg-chick { width: 23px !important; height: 23px !important; }
+#sdg-ball-toggle[aria-pressed="true"] { background: #fff5dc !important; border-color: #e7c397 !important; }
+#sdg-ball-toggle.sdg-ball-off .sdg-chick { opacity: .48 !important; filter: grayscale(1) !important; }
+#sdg-ball-toggle.sdg-ball-off::after {
+    content: "" !important;
+    position: absolute !important; width: 23px !important; height: 2px !important;
+    background: currentColor !important; border-radius: 2px !important; transform: rotate(-45deg) !important;
+}
 
 #sdg-panel-body {
     padding: 8px 12px 12px !important;
@@ -1289,8 +1317,20 @@ html[data-sdg-theme="night"] #sdgd-root .inline-drawer-header {
 /* ============================================================
    手机窄屏
    ============================================================ */
+@media (max-width: 400px) {
+    #sdg-panel-head { gap: 6px !important; padding-inline: 11px !important; }
+    .sdg-head-r, .sdg-title { gap: 6px !important; }
+}
+@media (max-width: 350px) {
+    #sdg-panel-head { padding-inline: 8px !important; }
+    .sdg-title-art { display: none !important; }
+    .sdg-head-r { gap: 4px !important; }
+}
+@media (max-width: 305px) {
+    .sdg-title .sdg-brand-mark { width: 31px !important; height: 31px !important; }
+    .sdg-wordmark { font-size: 16px !important; }
+}
 @media (max-width: 370px) {
-    #sdg-panel-head { padding-inline: 7px !important; }
     .sdg-connections .sdg-field { grid-template-columns: 53px minmax(0, 1fr) !important; }
     .sdg-main-btns button { padding: 6px 3px !important; gap: 3px !important; }
 }

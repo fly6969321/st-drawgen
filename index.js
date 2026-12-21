@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.69
+ *  咕叽画室 · DrawGen v1.8.70
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.69";
+    const VERSION = "1.8.70";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -6411,7 +6411,7 @@
         if (ball) ball.setAttribute("data-theme", t);
         const btn = q("#sdg-theme");
         if (btn) {
-            btn.innerHTML = glyph(t === "day" ? "sun" : "moon");
+            btn.innerHTML = glyph(t === "day" ? "moon" : "sun");
             btn.title = t === "day" ? "日版（点击切夜版）" : "夜版（点击切日版）";
             btn.setAttribute("aria-label", btn.title);
         }
@@ -6675,10 +6675,11 @@
         return '' +
         '<div id="sdg-panel-head">' +
             '<span class="sdg-title">' + brandMark() + '<span class="sdg-wordmark">' + DISPLAY_NAME + '<small>v' + VERSION + '</small></span></span>' +
+            '<span class="sdg-title-art" aria-hidden="true"></span>' +
             '<span class="sdg-head-r">' +
-                '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
+                '<label class="sdg-power-hit" title="插件总开关（开启 / 关闭）"><input type="checkbox" role="switch" aria-label="插件总开关" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + '></label>' +
                 '<button type="button" id="sdg-ball-toggle" class="sdg-iconbtn" title="悬浮球（显示 / 隐藏）" aria-label="显示悬浮球">' + chickIcon() + '</button>' +
-                '<label class="sdg-power-hit" title="插件总开关（开启 / 关闭）"><input type="checkbox" aria-label="插件总开关" id="sdg-power" class="sdg-topswitch"' + (cfg().enabled ? " checked" : "") + '></label>' +
+                '<button type="button" id="sdg-theme" class="sdg-iconbtn" aria-label="切换日夜主题">' + glyph("moon") + '</button>' +
                 '<button type="button" id="sdg-panel-close" class="sdg-iconbtn" aria-label="关闭面板" title="关闭面板">' + glyph("close") + '</button>' +
             '</span>' +
         '</div>' +
