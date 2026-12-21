@@ -404,3 +404,70 @@ test('手改描述或画风即时统计合计长度，2000 允许、2001 本地�
     assert.equal(f.calls.length, 3);
     assert.equal(preview.value.length, 1999);
 });
+
+test('Latent 同时套用韩系和 moss提取，只将规则发给提取模型，切回原站恢复原规则', async t => {
+    const rules = [
+        { id: 'normal', name: '日常', text: 'NORMAL_RULES' },
+        { id: 'long', name: 'MOSS提取长版', text: 'UNRELATED_RULES' },
+        { id: 'short', name: ' MOSS 提取 ', text: 'MOSS_RULES' },
+    ];
+    const f = styleFixture(t, { rulesJson: JSON.stringify(rules), rulesId: 'normal' });
+    f.change('gen-site', 'moss');
+    assert.equal(f.el('rules-p').value, 'short');
+    assert.equal(f.el('rules').value, 'MOSS_RULES');
+    assert.equal(f.el('style').value, 'kr');
+    assert.equal(f.settings.rulesId, 'normal');
+    assert.equal(f.settings.extRules, 'NORMAL_RULES');
+    f.respond({ choices: [{ message: { content: 'rain' } }] }, online, zip(stored), { path: '/user/images/scene.png' });
+    await f.debug.runExtract('雨天', '', {});
+    assert.equal(f.calls[0].url, 'https://extract.test/v1/chat/completions');
+    const content = f.calls[0].body.messages[1].content;
+    assert.match(content, /MOSS_RULES/);
+    assert.match(content, /ANCHOR_PRIVATE/);
+    assert.doesNotMatch(content, /NORMAL_RULES|UNRELATED_RULES|<camera>/);
+    await f.debug.generateImage(f.el('preview').value);
+    assert.equal(f.calls[2].body.input, 'soft light\nrain');
+    f.change('rules', 'EDITED_MOSS');
+    assert.equal(JSON.parse(f.settings.rulesJson)[2].text, 'EDITED_MOSS');
+    const reload = fixture(t, JSON.parse(JSON.stringify(f.settings)));
+    assert.equal(reload.el('rules').value, 'EDITED_MOSS');
+    reload.change('gen-site', 'daily');
+    assert.equal(reload.el('rules-p').value, 'normal');
+    assert.equal(reload.el('rules').value, 'NORMAL_RULES');
+    reload.respond({ choices: [{ message: { content: 'rain' } }] });
+    await reload.debug.callSubAI('雨天', '', null);
+    assert.match(reload.calls[0].body.messages[1].content, /NORMAL_RULES/);
+    assert.doesNotMatch(reload.calls[0].body.messages[1].content, /MOSS_RULES|EDITED_MOSS/);
+});
+
+test('MOSS 可换绑、改名、删除和重选提取规则，空规则不带上原来的长规则', async t => {
+    const presets = [
+        { id: 'daily', name: '日常', text: 'LONG_RULE' },
+        { id: 'empty', name: '空规则', text: '' },
+        { id: 'named', name: 'moss', text: 'ONE_SCENE' },
+    ];
+    const f = styleFixture(t, { rulesJson: JSON.stringify(presets), rulesId: 'daily' });
+    f.change('gen-site', 'moss');
+    assert.equal(f.el('rules-p').value, 'named');
+    assert.equal(f.settings.latentRulesId, 'named');
+    f.change('rules-p', 'empty');
+    f.w.prompt = () => '极简';
+    f.w.document.querySelector('.sdg-p-ren[data-k=rules]').click();
+    f.change('gen-site', 'daily');
+    assert.equal(f.el('rules').value, 'LONG_RULE');
+    f.change('gen-site', 'moss');
+    assert.equal(f.el('rules-p').value, 'empty');
+    assert.match(f.el('latent-style-hint').textContent, /韩系.*极简/);
+    f.respond({ choices: [{ message: { content: 'day' } }] });
+    await f.debug.callSubAI('白天', '', null);
+    assert.doesNotMatch(f.calls[0].body.messages[1].content, /【提取规则】|LONG_RULE|ONE_SCENE/);
+    f.w.confirm = () => true;
+    const del = f.w.document.querySelector('.sdg-p-del[data-k=rules]');
+    del.click();
+    assert.equal(f.el('rules-p').value, 'named');
+    del.click();
+    assert.equal(f.el('rules-p').value, 'daily');
+    assert.equal(f.settings.latentRulesId, '');
+    assert.match(f.el('latent-style-hint').textContent, /沿用常规提取规则/);
+    assert.equal(f.settings.extRules, 'LONG_RULE');
+});

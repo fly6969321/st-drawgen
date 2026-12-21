@@ -239,7 +239,7 @@
         anchorsJson: "", anchorsId: "",  // 角色锚点预设
         cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors } }
         grokSize: "1024x1024",
-        latentSteps: "4", latentSeed: "", latentStyleId: "",
+        latentSteps: "4", latentSeed: "", latentStyleId: "", latentRulesId: "",
         genQuality: "",            // 画质参数：GPT 2.5 系 low/medium/high/xhigh/max；Grok low/medium/auto；留空不发送（随站点档案保存）
         genChannel: "auto",        // 生图通道：auto=先 chat 失败退 images | chat=只用 chat/completions | images=只用 images/generations（随站点档案保存）
         genResponseFormat: "b64_json", // images/generations 返回格式：b64_json=图片数据 | url=图片链接（随站点档案保存）
@@ -1568,7 +1568,10 @@
                 for (const p of missingProxy) p.proxy = legacyProxy;
                 if (missingProxy.length) st.genProfilesJson = JSON.stringify(genProfiles);
                 const current = profiles.find(function (p) { return p.id === st.genProfileId; }) || profiles[0];
-                if (current && isLatentSite(current.endpoint)) st.latentStyleId = current.latentStyleId || "";
+                if (current && isLatentSite(current.endpoint)) {
+                    st.latentStyleId = current.latentStyleId || "";
+                    st.latentRulesId = current.latentRulesId || "";
+                }
                 if (current && (missingProxy.length || st.genProxy !== current.proxy)) {
                     st.genProxy = current.proxy;
                     saveNow();
@@ -1609,7 +1612,7 @@
     const PROF_FIELDS = {
         ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel", tvModel: "tvModel", tvProfile: "tvProfile" },
         gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy",
-            latentSteps: "latentSteps", latentSeed: "latentSeed", latentStyleId: "latentStyleId" }
+            latentSteps: "latentSteps", latentSeed: "latentSeed", latentStyleId: "latentStyleId", latentRulesId: "latentRulesId" }
     };
     /* 提取站点三种接口各有各的模型：OpenAI 兼容存 model / models，Vertex 直连存 vxModel / vxModels，
        酒馆 API 存 tvModel / tvModels —— 接口来回切，各自填过的都还在。 */
@@ -1985,22 +1988,34 @@
         for (const p of list) if (p.id === id) return p;
         return list[0];
     }
-    /* 站点只记预设编号。角色卡与普通站点继续使用原来的 styleId、genStyle 和公共块。 */
+    /* 站点只记预设编号。普通站点继续使用原来的画风、公共块和提取规则。 */
+    const LATENT_PRESETS = { style: "latentStyleId", rules: "latentRulesId" };
     function latentStyle(c = cfg(), list = getPresets("style")) {
         return list.find(p => p.id === c.latentStyleId)
             || list.find(p => String(p.name || "").trim() === LATENT_DEFAULT_STYLE)
             || { id: "", name: "仅画面描述", value: STYLE_DEFAULT };
     }
+    function latentRules(c = cfg(), list = getPresets("rules")) {
+        const name = p => String(p.name || "").replace(/\s+/g, "").toLowerCase();
+        return list.find(p => p.id === c.latentRulesId)
+            || list.find(p => name(p) === "moss提取")
+            || list.find(p => name(p) === "moss");
+    }
     function editingPreset(kind, list) {
-        return kind === "style" && isLatentSite(cfg().genEndpoint) ? latentStyle(cfg(), list) : activePreset(kind, list);
+        if (isLatentSite(cfg().genEndpoint)) {
+            if (kind === "style") return latentStyle(cfg(), list);
+            if (kind === "rules") return latentRules(cfg(), list) || activePreset(kind, list);
+        }
+        return activePreset(kind, list);
     }
     function choosePreset(kind, id) {
-        if (kind !== "style" || !isLatentSite(cfg().genEndpoint)) return switchPreset(kind, id);
-        const p = presetById("style", id);
+        const field = LATENT_PRESETS[kind];
+        if (!field || !isLatentSite(cfg().genEndpoint)) return switchPreset(kind, id);
+        const p = presetById(kind, id);
         if (!p) return;
-        saveProfileField("gen", "latentStyleId", p.id);
-        refreshPresetUI("style");
-        setStatus("MOSS 已绑定画风「" + p.name + "」", C_OK);
+        saveProfileField("gen", field, p.id);
+        refreshPresetUI(kind);
+        setStatus("MOSS 已绑定" + PRESETS[kind].label + "「" + p.name + "」", C_OK);
     }
     function applyPreset(kind, p) {
         const P = PRESETS[kind];
@@ -2070,7 +2085,8 @@
     }
     function refreshPresetUI(kind, followCommon = true) {
         const P = PRESETS[kind], list = getPresets(kind), cur = editingPreset(kind, list);
-        const moss = kind === "style" && isLatentSite(cfg().genEndpoint);
+        const field = LATENT_PRESETS[kind];
+        const moss = field && isLatentSite(cfg().genEndpoint);
         const sel = q(P.selId);
         if (sel) {
             sel.innerHTML = kind === "style" ? styleOptionsHTML(list, cur.id, styleGroupFilter()) : list.map(function (p) {
@@ -2083,9 +2099,16 @@
             const el = q(P.inputs[f]);
             if (el) el.value = (moss ? cur[f] : cfg()[P.fields[f]]) || "";
         }
+        if (field && sel) {
+            sel.closest(".sdg-field").querySelector("label").textContent = moss ? "MOSS 绑定" + P.label : P.label + "预设";
+        }
+        if (moss) {
+            // 找不到专用规则时沿用常规设置，不把常规规则记成 MOSS 专用，以便后续导入时自动匹配。
+            const id = kind === "rules" ? latentRules(cfg(), list)?.id || "" : cur.id;
+            if (cfg()[field] !== id) saveProfileField("gen", field, id);
+            refreshLatentBindingHint();
+        }
         if (kind === "style") {
-            if (moss && cfg().latentStyleId !== cur.id) saveProfileField("gen", "latentStyleId", cur.id);
-            if (sel) sel.closest(".sdg-field").querySelector("label").textContent = moss ? "MOSS 绑定画风" : "画风预设";
             for (const el of qa('#sdg-gen-style, [data-target="sdg-gen-style"], #sdg-style-group, .sdg-p-ren[data-k="style"], .sdg-p-del[data-k="style"]')) {
                 el.disabled = !cur.id;
             }
@@ -2973,9 +2996,14 @@
         const label = style.id ? style.name + " + 描述" : "未找到「" + LATENT_DEFAULT_STYLE + "」· 仅发描述";
         el.textContent = "MOSS · " + label + "　" + n + " / " + LATENT_LIMIT;
         setCss(el, "color", n > LATENT_LIMIT ? C_ERR : style.id ? "" : C_WARN);
+    }
+    function refreshLatentBindingHint() {
         const hint = q("#sdg-latent-style-hint");
-        if (hint) hint.textContent = style.id ? "绑定「" + style.name + "」· 整段提取 · 不挂公共块"
-            : "未找到「" + LATENT_DEFAULT_STYLE + "」，只发描述。可在「提取 → 画风」选择预设。";
+        if (!hint) return;
+        const style = latentStyle(), rules = latentRules();
+        const styleLabel = style.id ? "画风「" + style.name + "」" : "未找到「" + LATENT_DEFAULT_STYLE + "」· 仅发描述";
+        const ruleLabel = rules ? "规则「" + rules.name + "」" : "沿用常规提取规则";
+        hint.textContent = styleLabel + " · " + ruleLabel + " · 整段提取 · 不挂公共块";
     }
 
     /* ============================================================
@@ -3742,7 +3770,8 @@
             if (c.anchorGuideOn !== false) user += "【角色锚点使用规则】\n" + getAnchorUsageGuide() + "\n\n";
             user += "【角色外貌锚点】\n" + anchors + "\n\n";
         }
-        const rules = String(c.extRules || "").trim();
+        const boundRules = isLatentSite(c.genEndpoint) ? latentRules(c) : null;
+        const rules = String(boundRules?.text ?? c.extRules ?? "").trim();
         if (info) {
             info.ruleChars = rules.length;
             info.anchorChars = anchors.length;
@@ -7080,7 +7109,7 @@
                     field("挂公共块", '<select id="sdg-style-common"></select>') +
                     bigField("sdg-gen-style", "genStyle", 6, STYLE_DEFAULT, "画风") +
                     '<div id="sdg-style-help" class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。可导入或导出 JSON，不含角色锚点、API 与密钥。</div>' +
-                    '<div id="sdg-latent-help" class="sdg-hint">MOSS 只发送绑定画风和 {Description}。切回其他站点会恢复原画风、公共块和分层设置。</div>') +
+                    '<div id="sdg-latent-help" class="sdg-hint">MOSS 只发送绑定画风和 {Description}。切回其他站点会恢复原画风、提取规则、公共块和分层设置。</div>') +
                     foldHTML("common", "公共块",
                         field("公共块", '<div class="sdg-siterow">' +
                             '<select id="sdg-common"></select>' +
@@ -7464,6 +7493,7 @@
         setCss(q("#sdg-style-help"), "display", latent ? "none" : "");
         setCss(q("#sdg-style-common").closest(".sdg-field"), "display", latent ? "none" : "");
         refreshPresetUI("style", false);
+        refreshPresetUI("rules");
         setCss(q("#sdg-latent-fields"), "display", latent ? "" : "none");
         setCss(q("#sdg-gen-default-fields"), "display", latent ? "none" : "");
         setCss(q("#sdg-gen-model-edit"), "display", latent ? "none" : "");
