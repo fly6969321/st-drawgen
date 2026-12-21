@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.73
+ *  咕叽画室 · DrawGen v1.8.74
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,12 +158,14 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.73";
+    const VERSION = "1.8.74";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
     const LATENT_ORIGIN = "https://latent.moe";
     const LATENT_MODEL = "MOSS-Image";
+    const LATENT_DEFAULT_STYLE = "韩系";
+    const LATENT_LIMIT = 2000;
     const LATENT_SIZES = { portrait: "928x1536", square: "1024x1024", landscape: "1536x928" };
 
     /* ============================================================
@@ -172,6 +174,7 @@
     const DEFAULT_TEMPLATE = "image###{Description}###";
     const ALT_TEMPLATE = "<draw>{Description}</draw>";
     const TPL_PH_RE = /\{(?:Description|Camera|Env|Mood|Chars|Outfit|Pose)\}/g;
+    const STYLE_PH_RE = new RegExp(TPL_PH_RE.source + "|\\{Common\\}", "g");
 
     /* —— 分层提取 —— */
     const LAYERS = ["camera", "env", "mood", "chars", "outfit", "pose"];
@@ -236,7 +239,7 @@
         anchorsJson: "", anchorsId: "",  // 角色锚点预设
         cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors } }
         grokSize: "1024x1024",
-        latentSteps: "4", latentSeed: "",
+        latentSteps: "4", latentSeed: "", latentStyleId: "",
         genQuality: "",            // 画质参数：GPT 2.5 系 low/medium/high/xhigh/max；Grok low/medium/auto；留空不发送（随站点档案保存）
         genChannel: "auto",        // 生图通道：auto=先 chat 失败退 images | chat=只用 chat/completions | images=只用 images/generations（随站点档案保存）
         genResponseFormat: "b64_json", // images/generations 返回格式：b64_json=图片数据 | url=图片链接（随站点档案保存）
@@ -1565,6 +1568,7 @@
                 for (const p of missingProxy) p.proxy = legacyProxy;
                 if (missingProxy.length) st.genProfilesJson = JSON.stringify(genProfiles);
                 const current = profiles.find(function (p) { return p.id === st.genProfileId; }) || profiles[0];
+                if (current && isLatentSite(current.endpoint)) st.latentStyleId = current.latentStyleId || "";
                 if (current && (missingProxy.length || st.genProxy !== current.proxy)) {
                     st.genProxy = current.proxy;
                     saveNow();
@@ -1605,7 +1609,7 @@
     const PROF_FIELDS = {
         ext: { endpoint: "extEndpoint", key: "extKey", model: "extModel", api: "extApi", vxAuth: "extVxAuth", vxRegion: "extVxRegion", vxProject: "extVxProject", vxModel: "extVxModel", tvModel: "tvModel", tvProfile: "tvProfile" },
         gen: { endpoint: "genEndpoint", key: "genKey", model: "genModel", size: "grokSize", quality: "genQuality", channel: "genChannel", responseFormat: "genResponseFormat", proxy: "genProxy",
-            latentSteps: "latentSteps", latentSeed: "latentSeed" }
+            latentSteps: "latentSteps", latentSeed: "latentSeed", latentStyleId: "latentStyleId" }
     };
     /* 提取站点三种接口各有各的模型：OpenAI 兼容存 model / models，Vertex 直连存 vxModel / vxModels，
        酒馆 API 存 tvModel / tvModels —— 接口来回切，各自填过的都还在。 */
@@ -1976,10 +1980,27 @@
         }
         return list;
     }
-    function activePreset(kind) {
-        const list = getPresets(kind), id = cfg()[PRESETS[kind].idKey];
+    function activePreset(kind, list = getPresets(kind)) {
+        const id = cfg()[PRESETS[kind].idKey];
         for (const p of list) if (p.id === id) return p;
         return list[0];
+    }
+    /* 站点只记预设编号。角色卡与普通站点继续使用原来的 styleId、genStyle 和公共块。 */
+    function latentStyle(c = cfg(), list = getPresets("style")) {
+        return list.find(p => p.id === c.latentStyleId)
+            || list.find(p => String(p.name || "").trim() === LATENT_DEFAULT_STYLE)
+            || { id: "", name: "仅画面描述", value: STYLE_DEFAULT };
+    }
+    function editingPreset(kind, list) {
+        return kind === "style" && isLatentSite(cfg().genEndpoint) ? latentStyle(cfg(), list) : activePreset(kind, list);
+    }
+    function choosePreset(kind, id) {
+        if (kind !== "style" || !isLatentSite(cfg().genEndpoint)) return switchPreset(kind, id);
+        const p = presetById("style", id);
+        if (!p) return;
+        saveProfileField("gen", "latentStyleId", p.id);
+        refreshPresetUI("style");
+        setStatus("MOSS 已绑定画风「" + p.name + "」", C_OK);
     }
     function applyPreset(kind, p) {
         const P = PRESETS[kind];
@@ -1987,11 +2008,13 @@
     }
     function savePresetField(kind, field, val, debounce) {
         const P = PRESETS[kind];
-        const list = getPresets(kind), cur = activePreset(kind);
-        if (P.fields[field]) cfg()[P.fields[field]] = val;
-        for (const p of list) if (p.id === cur.id) p[field] = val;
+        const list = getPresets(kind), cur = editingPreset(kind, list);
+        if (!cur.id) return;
+        if (P.fields[field] && cur.id === activePreset(kind, list).id) cfg()[P.fields[field]] = val;
+        cur[field] = val;
         const persist = debounce ? save : saveCritical;
         persist(P.jsonKey, JSON.stringify(list));
+        if (kind === "style") refreshLatentCount();
     }
     function switchPreset(kind, id) {
         const P = PRESETS[kind];
@@ -2017,16 +2040,15 @@
         }
         list.push(p);
         saveCritical(P.jsonKey, JSON.stringify(list));
-        saveCritical(P.idKey, p.id);
-        applyPreset(kind, p);
-        refreshPresetUI(kind);
+        choosePreset(kind, p.id);
         setStatus("已新建" + P.label + "「" + p.name + "」", C_OK);
     }
     function renamePreset(kind) {
-        const P = PRESETS[kind], list = getPresets(kind), cur = activePreset(kind);
+        const P = PRESETS[kind], list = getPresets(kind), cur = editingPreset(kind, list);
+        if (!cur.id) return;
         const name = window.prompt("改名", cur.name || "");
         if (name === null) return;
-        for (const p of list) if (p.id === cur.id) p.name = String(name).trim() || p.name;
+        cur.name = String(name).trim() || cur.name;
         saveCritical(P.jsonKey, JSON.stringify(list));
         refreshPresetUI(kind);
     }
@@ -2034,27 +2056,42 @@
         const P = PRESETS[kind];
         let list = getPresets(kind);
         if (list.length <= 1) { setStatus("只剩一个" + P.label + "了，删不了", C_WARN); return; }
-        const cur = activePreset(kind);
+        const cur = editingPreset(kind, list);
+        if (!cur.id) return;
         if (!window.confirm("删掉" + P.label + "「" + (cur.name || "") + "」？")) return;
+        const wasActive = cur.id === activePreset(kind, list).id;
         list = list.filter(function (p) { return p.id !== cur.id; });
         saveCritical(P.jsonKey, JSON.stringify(list));
-        saveCritical(P.idKey, list[0].id);
-        applyPreset(kind, list[0]);
+        if (wasActive) {
+            saveCritical(P.idKey, list[0].id);
+            applyPreset(kind, list[0]);
+        }
         refreshPresetUI(kind);
     }
-    function refreshPresetUI(kind) {
-        const P = PRESETS[kind], list = getPresets(kind), cur = activePreset(kind);
+    function refreshPresetUI(kind, followCommon = true) {
+        const P = PRESETS[kind], list = getPresets(kind), cur = editingPreset(kind, list);
+        const moss = kind === "style" && isLatentSite(cfg().genEndpoint);
         const sel = q(P.selId);
         if (sel) {
             sel.innerHTML = kind === "style" ? styleOptionsHTML(list, cur.id, styleGroupFilter()) : list.map(function (p) {
                 return '<option value="' + esc(p.id) + '"' + (p.id === cur.id ? " selected" : "") + '>' + esc(p.name || "未命名") + '</option>';
             }).join("");
+            if (!cur.id) sel.insertAdjacentHTML("afterbegin", '<option value="" disabled>仅画面描述</option>');
             sel.value = cur.id;
         }
-        for (const f in P.inputs) { const el = q(P.inputs[f]); if (el) el.value = cfg()[P.fields[f]] || ""; }
+        for (const f in P.inputs) {
+            const el = q(P.inputs[f]);
+            if (el) el.value = (moss ? cur[f] : cfg()[P.fields[f]]) || "";
+        }
         if (kind === "style") {
+            if (moss && cfg().latentStyleId !== cur.id) saveProfileField("gen", "latentStyleId", cur.id);
+            if (sel) sel.closest(".sdg-field").querySelector("label").textContent = moss ? "MOSS 绑定画风" : "画风预设";
+            for (const el of qa('#sdg-gen-style, [data-target="sdg-gen-style"], #sdg-style-group, .sdg-p-ren[data-k="style"], .sdg-p-del[data-k="style"]')) {
+                el.disabled = !cur.id;
+            }
             refreshStyleGroupUI(list, cur);
-            refreshCommonUI(true);
+            refreshCommonUI(followCommon && !moss);
+            refreshLatentCount();
         }
     }
 
@@ -2139,7 +2176,8 @@
     }
     /* 所属分组下拉的选择：组名 / ""（未分组）/ __new__ / __rename__ */
     function setStyleGroupChoice(v) {
-        const list = getPresets("style"), item = activePreset("style"), cur = styleGroupOf(item);
+        const list = getPresets("style"), item = editingPreset("style", list), cur = styleGroupOf(item);
+        if (!item.id) return;
         const keepFilter = !!styleGroupFilter();
         if (v === "__rename__") {
             const nn = String(window.prompt("给「" + cur + "」这组改个名字", cur) || "").trim();
@@ -2241,13 +2279,13 @@
         t = t.replace(/^[\s,，;；·\-–—]+|[\s,，;；·\-–—]+$/g, "");
         return t.trim();
     }
-    function mapStyleFields(tpl, resolve, dropEmptyLabels = false) {
+    function mapStyleFields(tpl, resolve, dropEmptyLabels = false, fields = TPL_PH_RE) {
         const lines = String(tpl == null ? "" : tpl).split("\n");
         const multi = dropEmptyLabels || lines.length > 1, out = [];
         lines.forEach(function (line) {
             let hadPh = false, allEmpty = true;
-            TPL_PH_RE.lastIndex = 0;
-            const filled = line.replace(TPL_PH_RE, function (m) {
+            fields.lastIndex = 0;
+            const filled = line.replace(fields, function (m) {
                 hadPh = true;
                 const value = resolve(m);
                 const v = String(value == null ? "" : value);
@@ -2332,9 +2370,22 @@
         const lines = text => text.split("\n").map(flatWs).filter(Boolean).join("\n");
         return !!body && ("\n" + lines(applyCommonPlaceholder(raw, "")) + "\n").includes("\n" + lines(body) + "\n");
     }
-    /* 发给生图站的最终提示词 */
-    function buildFinalPrompt(desc, layers) {
-        const raw = styleTemplateBody(cfg().genStyle) || STYLE_DEFAULT;
+    /* MOSS 只取站点画风和一次整段描述。先清空公共块和六层占位符，不读取挂载内容。 */
+    function latentPrompt(style, desc) {
+        const text = String(desc || "").trim();
+        const template = styleTemplateBody(style.value);
+        let used = false;
+        const filled = mapStyleFields(template, ph => {
+            if (ph !== STYLE_DEFAULT || used) return "";
+            used = true;
+            return text;
+        }, true, STYLE_PH_RE).trim();
+        return used ? filled : [filled, text].filter(Boolean).join(", ");
+    }
+    /* 发给生图站的最终提示词。独立选站时按实际目标站点组装。 */
+    function buildFinalPrompt(desc, layers, c = cfg()) {
+        if (isLatentSite(c.genEndpoint)) return latentPrompt(latentStyle(c), desc);
+        const raw = styleTemplateBody(c.genStyle) || STYLE_DEFAULT;
         const active = anyLayer(layers) ? layers : null;
         const mounted = styleCommonText(activePreset("style"), raw);
         let common = mounted, descriptionFields = "";
@@ -2421,7 +2472,8 @@
         const mount = q("#sdg-style-common");
         if (mount) {
             mount.innerHTML = '<option value="">（不挂）</option>' + list.map(function (b) { return opt(b, !!on && on.id === b.id); }).join("");
-            mount.value = on ? on.id : "";
+            mount.disabled = isLatentSite(cfg().genEndpoint);
+            mount.value = !mount.disabled && on ? on.id : "";
         }
         const sel = q("#sdg-common");
         if (sel) {
@@ -2434,6 +2486,7 @@
     function bindCommons() {
         const on = function (sel, ev, fn) { const el = q(sel); if (el) el.addEventListener(ev, fn); };
         on("#sdg-style-common", "change", function (e) {
+            if (e.target.disabled) return;
             setStyleCommon(e.target.value);
             const b = commonById(e.target.value);
             refreshCommonUI(true);
@@ -2498,7 +2551,9 @@
         if (!card || !b) { refreshCardBindUI(); return; }
         const done = applyCardBind();
         refreshCardBindUI();
-        if (done.length) setStatus("已按「" + (card.name || b.name || "这张卡") + "」的绑定切换：" + done.join("、"), C_OK);
+        if (done.length && isLatentSite(cfg().genEndpoint)) {
+            setStatus("MOSS · " + latentStyle().name + " · 提取锚点「" + activePreset("anchors").name + "」", C_OK);
+        } else if (done.length) setStatus("已按「" + (card.name || b.name || "这张卡") + "」的绑定切换：" + done.join("、"), C_OK);
     }
     /* 把这张卡现在选的画风、挂的公共块、角色锚点记下来 */
     function bindCard() {
@@ -2555,7 +2610,7 @@
         for (const kind in PRESETS) {
             const P = PRESETS[kind];
             const sel = q(P.selId);
-            if (sel) sel.addEventListener("change", function (e) { switchPreset(kind, e.target.value); });
+            if (sel) sel.addEventListener("change", function (e) { choosePreset(kind, e.target.value); });
             for (const f in P.inputs) {
                 const el = q(P.inputs[f]);
                 if (el && (kind === "rules" || kind === "style")) {
@@ -2904,10 +2959,23 @@
         if (e) e.value = String(t || "");
         currentDesc = String(t || "");
         previewReport = report;
+        refreshLatentCount();
     }
     function previewDescription() {
         const preview = q("#sdg-preview");
         return preview ? preview.value : currentDesc;
+    }
+    function refreshLatentCount() {
+        const el = q("#sdg-latent-count");
+        if (!el || !isLatentSite(cfg().genEndpoint)) return;
+        const style = latentStyle();
+        const n = latentPrompt(style, previewDescription()).length;
+        const label = style.id ? style.name + " + 描述" : "未找到「" + LATENT_DEFAULT_STYLE + "」· 仅发描述";
+        el.textContent = "MOSS · " + label + "　" + n + " / " + LATENT_LIMIT;
+        setCss(el, "color", n > LATENT_LIMIT ? C_ERR : style.id ? "" : C_WARN);
+        const hint = q("#sdg-latent-style-hint");
+        if (hint) hint.textContent = style.id ? "绑定「" + style.name + "」· 整段提取 · 不挂公共块"
+            : "未找到「" + LATENT_DEFAULT_STYLE + "」，只发描述。可在「提取 → 画风」选择预设。";
     }
 
     /* ============================================================
@@ -3036,9 +3104,13 @@
             .filter(Boolean)
             .join(" ");
     }
+    /* MOSS 强制使用整段提取，保留用户在普通站点的分层偏好。 */
+    function useLayers() {
+        return !!cfg().layered && !isLatentSite(cfg().genEndpoint);
+    }
     /* 总描述一旦手改，分层框就不能再替它填模板。改回原文或重新编辑各层后可继续用分层。 */
     function activeLayersForInject() {
-        if (!cfg().layered || !layersFresh) return null;
+        if (!useLayers() || !layersFresh) return null;
         const b = layerBoxValues();
         return anyLayer(b) && joinLayers(b) === previewDescription().trim() ? b : null;
     }
@@ -4474,7 +4546,7 @@
     }
     function latentParameters(c, text) {
         const prompt = String(text || "").trim();
-        if (!prompt || prompt.length > 2000) throw new Error("Latent 提示词含画风共 " + prompt.length + " 字符，请控制在 1–2000 字符");
+        if (!prompt || prompt.length > LATENT_LIMIT) throw new Error("Latent 提示词含画风共 " + prompt.length + " 字符，请控制在 1–" + LATENT_LIMIT + " 字符");
         const steps = Number(c.latentSteps || DEFAULTS.latentSteps);
         if (!Number.isInteger(steps) || steps < 4 || steps > 8) throw new Error("Latent 步数请选择 4–8");
         const body = { prompt, resolution: latentResolution(c.grokSize), steps };
@@ -4669,8 +4741,10 @@
         return c;
     }
     async function genImageUnified(finalPrompt, siteId) {
-        /* 提交后的查询和重试沿用生图开始时的站点设置。 */
-        const c = generationSettings(siteId);
+        return sendGeneration(finalPrompt, generationSettings(siteId));
+    }
+    /* 组装提示词、提交、查询和重试沿用同一份站点设置。 */
+    async function sendGeneration(finalPrompt, c) {
         let base = String(c.genEndpoint || "").trim().replace(/\/+$/, "");
         if (isLatentSite(base)) return generateLatent(c, finalPrompt);
         if (misplacedLatentKey(c)) throw new Error("Latent Key 仅可用于 " + LATENT_ORIGIN);
@@ -5075,11 +5149,12 @@
     }
 
     async function generateImage(desc, layers, siteId) {
-        const finalPrompt = buildFinalPrompt(desc, layers);
+        const c = generationSettings(siteId);
+        const finalPrompt = buildFinalPrompt(desc, layers, c);
         if (!finalPrompt) throw new Error("没有可用的生图提示词");
 
         /* 拿到的图（外链先下载成图片数据）统一上传到酒馆服务器存成文件，聊天里只留本地路径。 */
-        const imageUrl = await persistGenImage((await genImageUnified(finalPrompt, siteId)).image);
+        const imageUrl = await persistGenImage((await sendGeneration(finalPrompt, c)).image);
         return { image: imageUrl, prompt: finalPrompt };
     }
 
@@ -5943,7 +6018,7 @@
             log("提取看门狗触发，强制解锁");
         }, guardMs);
         let pendingGen = null;
-        const layered = !!cfg().layered;
+        const layered = useLayers();
         setStatus(attempt > 0 ? "正在自动重试提取…" : (layered ? "正在分层提取…" : "正在提取…"), C_OK);
         const btn = q("#sdg-btn-extract"); if (btn) btn.disabled = true;
         try {
@@ -6094,7 +6169,11 @@
         const savedTag = (msg && msg.extra && msg.extra.sdg_tag) || (rec ? buildInjectTag(rec.desc, rec.layers) : "");
         const recordMatches = rec && (samePrompt(desc, rec.desc) || (!explicitDesc && tags[slot] && savedTag &&
             findAllTags(savedTag).some(function (tag) { return samePrompt(tag.full, tags[slot].full); })));
-        if (!layers && recordMatches) layers = rec.layers;
+        if (isLatentSite(cfg().genEndpoint)) {
+            // 自定义注入模板可能给楼层加上分层标签或前后缀，重画只拿保存的原描述。
+            if (!explicitDesc && recordMatches) desc = rec.desc;
+            layers = null;
+        } else if (!layers && recordMatches) layers = rec.layers;
         if (!desc) throw new Error("没有可用的生图描述");
         if (idx >= 0) currentIdx = idx;
 
@@ -6401,7 +6480,7 @@
     /* 只重摇某一层：其余四层临时按锁定处理 */
     async function onRerollLayer(layer) {
         if (processing) return;
-        if (!cfg().layered) { setStatus("先勾上「分层提取」", C_WARN); return; }
+        if (!useLayers()) { setStatus(isLatentSite(cfg().genEndpoint) ? "MOSS 只使用整段提取" : "先勾上「分层提取」", C_WARN); return; }
         try {
             let idx = currentIdx >= 0 ? currentIdx : lastAiIdx();
             if (idx < 0) { setStatus("未找到 AI 消息", C_ERR); return; }
@@ -6919,6 +6998,7 @@
                                 [4, 5, 6, 7, 8].map(n => '<option>' + n + '</option>').join("") + '</select>') +
                             field("种子", '<input id="sdg-latent-seed" type="text" inputmode="numeric" aria-label="种子" placeholder="留空随机">') +
                         '</div>' +
+                        '<div class="sdg-hint" id="sdg-latent-style-hint"></div>' +
                         '<div class="sdg-hint" id="sdg-latent-hint"></div>' +
                     '</div>' +
                     '<div id="sdg-gen-default-fields">' +
@@ -6969,6 +7049,7 @@
                     '<div class="sdg-work"><div class="sdg-notepad">' +
                         expandableTextArea("sdg-preview", "提取结果",
                             '<textarea id="sdg-preview" aria-label="提取结果" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>') +
+                        '<div class="sdg-hint" id="sdg-latent-count"></div>' +
                         '<div class="sdg-btns sdg-main-btns">' +
                             '<button type="button" id="sdg-btn-extract" class="sdg-primary">' + glyph("ext") + '提取</button>' +
                             '<button type="button" id="sdg-btn-inject">' + glyph("inject") + '注入</button>' +
@@ -6977,14 +7058,14 @@
                         '</div>' +
                         '</div>' +
                         foldHTML("layers", "分层提取",
-                            '<div id="sdg-layers-wrap"' + (cfg().layered ? "" : ' style="display:none !important"') + '>' +
+                            '<div id="sdg-layers-wrap"' + (useLayers() ? "" : ' style="display:none !important"') + '>' +
                                 '<div id="sdg-layers">' +
                                     '<div class="sdg-hint">锁住的层下次不重提；环境 / 氛围 / 服装没变化时自动沿用上一楼；↻ 只重摇这一层</div>' +
                                     layerRowsHTML() +
                                 '</div>' +
                             '</div>',
                             '<label class="sdg-power-hit" title="分层提取">' +
-                                '<input type="checkbox" role="switch" id="sdg-layered" aria-label="分层提取" aria-controls="sdg-layers-wrap"' + (cfg().layered ? " checked" : "") + '>' +
+                                '<input type="checkbox" role="switch" id="sdg-layered" aria-label="分层提取" aria-controls="sdg-layers-wrap"' + (useLayers() ? " checked" : "") + '>' +
                             '</label>') +
                     '</div>' +
 
@@ -6998,7 +7079,8 @@
                     field("所属分组", '<select id="sdg-style-group"></select>') +
                     field("挂公共块", '<select id="sdg-style-common"></select>') +
                     bigField("sdg-gen-style", "genStyle", 6, STYLE_DEFAULT, "画风") +
-                    '<div class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。可导入或导出 JSON，不含角色锚点、API 与密钥。</div>') +
+                    '<div id="sdg-style-help" class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。可导入或导出 JSON，不含角色锚点、API 与密钥。</div>' +
+                    '<div id="sdg-latent-help" class="sdg-hint">MOSS 只发送绑定画风和 {Description}。切回其他站点会恢复原画风、公共块和分层设置。</div>') +
                     foldHTML("common", "公共块",
                         field("公共块", '<div class="sdg-siterow">' +
                             '<select id="sdg-common"></select>' +
@@ -7011,7 +7093,8 @@
                     foldHTML("cardbind", "角色绑定",
                         '<div id="sdg-cardbind-info" class="sdg-hint"></div>' +
                         '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">' + glyph("cardbind") + '绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
-                        '<div class="sdg-hint">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>') +
+                        '<div class="sdg-hint" id="sdg-cardbind-help">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>' +
+                        '<div class="sdg-hint" id="sdg-latent-card-help">角色卡保存常规画风、公共块和角色锚点。使用 MOSS 时只沿用角色锚点辅助提取，画风跟随站点。</div>') +
                     foldHTML("site", "提取站点",
                     siteRowHTML("ext") +
                     field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option><option value="tavern">酒馆 API（选酒馆里的连接档案）</option></select>') +
@@ -7127,7 +7210,9 @@
         q("#sdg-btn-stop").addEventListener("click", onStop);
 
         /* 分层工作区 */
+        q("#sdg-preview").addEventListener("input", refreshLatentCount);
         q("#sdg-layered").addEventListener("change", function (ev) {
+            if (ev.target.disabled) { ev.target.checked = false; return; }
             save("layered", ev.target.checked);
             setCss(q("#sdg-layers-wrap"), "display", ev.target.checked ? "" : "none");
         });
@@ -7367,6 +7452,18 @@
     }
     function refreshLatentUI(latent) {
         const c = cfg();
+        const layers = q("#sdg-layered");
+        layers.disabled = latent;
+        layers.checked = useLayers();
+        layers.closest("label").title = latent ? "MOSS 只使用整段提取" : "分层提取";
+        setCss(q("#sdg-layers-wrap"), "display", layers.checked ? "" : "none");
+        setCss(q("#sdg-latent-count"), "display", latent ? "" : "none");
+        setCss(q("#sdg-latent-help"), "display", latent ? "" : "none");
+        setCss(q("#sdg-latent-card-help"), "display", latent ? "" : "none");
+        setCss(q("#sdg-cardbind-help"), "display", latent ? "none" : "");
+        setCss(q("#sdg-style-help"), "display", latent ? "none" : "");
+        setCss(q("#sdg-style-common").closest(".sdg-field"), "display", latent ? "none" : "");
+        refreshPresetUI("style", false);
         setCss(q("#sdg-latent-fields"), "display", latent ? "" : "none");
         setCss(q("#sdg-gen-default-fields"), "display", latent ? "none" : "");
         setCss(q("#sdg-gen-model-edit"), "display", latent ? "none" : "");

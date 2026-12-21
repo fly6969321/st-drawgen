@@ -247,3 +247,160 @@ for (const stop of [true, false]) {
         assert.ok(!f.calls[2].signal.aborted);
     });
 }
+
+function styleFixture(t, options = {}) {
+    const normal = { id: 'daily', name: '常用', endpoint: 'https://daily.test/v1', model: 'standard', key: 'daily-test', channel: 'images', proxy: false };
+    const moss = { id: 'moss', name: '另起的站名', endpoint: 'https://latent.moe', model: 'MOSS-Image', key, proxy: false };
+    const other = { id: 'plain', name: '日常', value: 'watercolor, {Description}', common: 'common' };
+    const korean = { id: 'kr', name: '韩系', value: '<draw>soft light\n{Common}\nCamera: {Camera}\n{Description}\n{Description}</draw>', common: 'common' };
+    const third = { id: 'ink', name: '韩系长版', value: 'ink, {Description}', common: '' };
+    return fixture(t, {
+        genProfilesJson: JSON.stringify([normal, moss]), genEndpoint: normal.endpoint, genProfileId: normal.id,
+        genModel: normal.model, genKey: normal.key, genStyle: other.value, styleId: other.id,
+        stylesJson: JSON.stringify([other, third, korean]), layered: true, layerLocks: { camera: true },
+        commonsJson: JSON.stringify([{ id: 'common', name: '通用', value: 'COMMON_PRIVATE' }]), commonId: 'common',
+        extEndpoint: 'https://extract.test', extModel: 'description', extAnchors: 'ANCHOR_PRIVATE',
+        extRules: 'RULES_PRIVATE', anchorUsageGuide: 'GUIDE_PRIVATE', ...options,
+    });
+}
+
+test('切到 Latent 自动使用韩系，刷新或切回普通站都保留原画风、挂载和分层偏好', t => {
+    const f = styleFixture(t);
+    const { el, change, settings, debug } = f;
+    const original = settings.stylesJson;
+    assert.equal(debug.buildFinalPrompt('rain'), 'watercolor, rain\n\nCOMMON_PRIVATE');
+    change('gen-site', 'moss');
+    assert.equal(el('style').value, 'kr');
+    assert.equal(settings.latentStyleId, 'kr');
+    assert.equal(el('style-common').value, '');
+    assert.equal(el('style-common').disabled, true);
+    assert.ok(!el('layered').checked && el('layered').disabled);
+    assert.equal(el('layers-wrap').style.display, 'none');
+    assert.equal(settings.layered, true);
+    assert.equal(settings.styleId, 'plain');
+    assert.equal(settings.stylesJson, original);
+    assert.equal(debug.buildFinalPrompt('rain', { camera: 'OLD CAMERA' }), 'soft light\nrain');
+    const reloaded = fixture(t, JSON.parse(JSON.stringify(settings)));
+    assert.equal(reloaded.el('style').value, 'kr');
+    assert.ok(!reloaded.el('layered').checked && reloaded.el('layered').disabled);
+    reloaded.change('gen-site', 'daily');
+    assert.equal(reloaded.el('style').value, 'plain');
+    assert.equal(reloaded.el('style-common').value, 'common');
+    assert.ok(reloaded.el('layered').checked && !reloaded.el('layered').disabled);
+    assert.equal(reloaded.el('layers-wrap').style.display, '');
+    assert.equal(reloaded.settings.layerLocks.camera, true);
+    assert.equal(reloaded.settings.stylesJson, original);
+    assert.equal(reloaded.debug.buildFinalPrompt('rain'), 'watercolor, rain\n\nCOMMON_PRIVATE');
+});
+
+test('角色卡锚点与规则只到提取模型，直连请求只有绑定画风和一次整段描述', async t => {
+    const f = styleFixture(t, {
+        anchorsJson: JSON.stringify([{ id: 'a', name: '默认', text: 'ANCHOR_PRIVATE' }, { id: 'b', name: '新卡', text: 'NEW_ANCHOR_PRIVATE' }]),
+        anchorsId: 'a', cardBinds: { 'b.png': { style: 'ink', anchors: 'b', common: 'common' } },
+    });
+    f.change('gen-site', 'moss');
+    const ctx = f.w.SillyTavern.getContext();
+    ctx.characterId = 0;
+    ctx.characters = [{ name: '新卡', avatar: 'b.png' }];
+    ctx.chat.push({ mes: 'A rainy day.', extra: { sdg_layers: { env: 'OLD_ENV' } } });
+    f.debug.cardBindOnOpen();
+    assert.equal(f.el('style').value, 'kr');
+    assert.equal(f.el('anch-p').value, 'b');
+    assert.match(f.el('status').textContent, /MOSS.*韩系.*新卡/);
+    const scene = 'A woman pauses at the gate.';
+    f.respond({ choices: [{ message: { content: scene }, finish_reason: 'stop' }] }, online, zip(stored), { path: '/user/images/moss.png' });
+    await f.debug.runExtract(ctx.chat[0].mes, '', { targetIdx: 0 });
+    const request = f.calls[0].body.messages[1].content;
+    assert.match(request, /NEW_ANCHOR_PRIVATE/);
+    assert.match(request, /GUIDE_PRIVATE/);
+    assert.match(request, /RULES_PRIVATE/);
+    assert.doesNotMatch(request, /<camera>|<chars>|OLD_ENV|soft light|COMMON_PRIVATE/);
+    assert.equal(f.el('preview').value, scene);
+    await f.debug.generateImage(f.el('preview').value, { camera: 'OLD CAMERA' });
+    const expected = 'soft light\n' + scene;
+    assert.equal(f.calls[2].body.input, expected);
+    assert.doesNotMatch(JSON.stringify(f.calls[2].body), /PRIVATE|OLD|<draw>|\{Description\}/);
+    assert.ok(f.el('latent-count').textContent.includes(expected.length + ' / 2000'));
+    f.change('gen-site', 'daily');
+    assert.equal(f.el('style').value, 'ink');
+    assert.equal(f.debug.buildFinalPrompt('rain'), 'ink, rain\n\nCOMMON_PRIVATE');
+});
+
+test('小手机独立指定目标站，MOSS 和普通站分别使用对应画风，不改正文选择', async t => {
+    const f = styleFixture(t);
+    f.respond(online, zip(stored), { path: '/user/images/phone.png' },
+        { data: [{ b64_json: image }] }, { path: '/user/images/day.png' });
+    await f.w.jijiDrawgen.draw('phone', 'moss');
+    assert.equal(f.calls[1].body.input, 'soft light\nphone');
+    assert.equal(f.el('gen-site').value, 'daily');
+    assert.equal(f.el('style').value, 'plain');
+    assert.equal(f.el('layered').checked, true);
+    f.change('gen-site', 'moss');
+    await f.w.jijiDrawgen.draw('daily', 'daily');
+    assert.equal(f.calls[3].body.prompt, 'watercolor, daily\n\nCOMMON_PRIVATE');
+    assert.equal(f.el('gen-site').value, 'moss');
+    assert.equal(f.el('style').value, 'kr');
+    assert.equal(f.el('layered').checked, false);
+});
+
+test('MOSS 画风可改名和单独换绑，编辑、删除、导入都不拿常规画风兜底', t => {
+    const f = styleFixture(t);
+    const { change, w, el, debug, settings } = f;
+    w.confirm = () => true;
+    w.prompt = () => '韩系新版';
+    change('gen-site', 'moss');
+    w.document.querySelector('.sdg-p-ren[data-k=style]').click();
+    change('gen-style', 'soft glow');
+    assert.equal(debug.buildFinalPrompt('rain'), 'soft glow, rain');
+    assert.equal(settings.genStyle, 'watercolor, {Description}');
+    assert.equal(JSON.parse(settings.stylesJson).find(p => p.id === 'kr').common, 'common');
+    change('gen-site', 'daily');
+    assert.equal(el('style').value, 'plain');
+    change('gen-site', 'moss');
+    assert.equal(el('style').value, 'kr');
+    change('style', 'ink');
+    change('gen-site', 'daily');
+    change('gen-site', 'moss');
+    assert.equal(el('style').value, 'ink');
+    const reloaded = fixture(t, { ...JSON.parse(JSON.stringify(settings)), latentStyleId: '' });
+    assert.equal(reloaded.el('style').value, 'ink');
+    w.document.querySelector('.sdg-p-del[data-k=style]').click();
+    assert.equal(debug.buildFinalPrompt('rain'), 'rain');
+    assert.equal(el('style').value, '');
+    assert.match(el('latent-count').textContent, /未找到.*韩系/);
+    assert.equal(el('gen-style').disabled, true);
+    debug.packImportText(JSON.stringify([{ name: '韩系', value: 'warm, {Description}' }]));
+    assert.equal(debug.buildFinalPrompt('rain'), 'warm, rain');
+    assert.equal(el('gen-style').disabled, false);
+    assert.equal(settings.styleId, 'plain');
+    assert.doesNotMatch(JSON.stringify(debug.stylePackBuild()), /latentStyleId|daily-test|lat_sk_|latent\.moe/);
+});
+
+test('重画旧楼走原描述，代理请求不带注入模板、锚点、公共块或旧分层', async t => {
+    const f = styleFixture(t);
+    f.change('gen-site', 'moss');
+    f.settings.genProxy = true;
+    const tag = '<draw>Extra: CACHED\nScene: rain</draw>';
+    f.w.SillyTavern.getContext().chat.push({ mes: tag, extra: { sdg_desc: 'rain', sdg_tag: tag, sdg_layers: { camera: 'CACHED' } } });
+    f.respond(online, { id: 'job', status: 'failed', errorCode: 'test' });
+    await assert.rejects(f.debug.generateForFloor(0, '', 0), /test/);
+    assert.equal(f.calls[1].body.prompt, 'soft light\nrain');
+});
+
+test('手改描述或画风即时统计合计长度，2000 允许、2001 本地阻止且不截断', async t => {
+    const f = styleFixture(t);
+    f.change('gen-site', 'moss');
+    f.change('gen-style', 'A{Description}');
+    const preview = f.el('preview');
+    preview.value = 'x'.repeat(1999);
+    preview.dispatchEvent(new f.w.Event('input'));
+    assert.match(f.el('latent-count').textContent, /2000 \/ 2000/);
+    f.respond(online, zip(stored), { path: '/user/images/limit.png' });
+    await f.debug.generateImage(preview.value);
+    assert.equal(f.calls[1].body.input.length, 2000);
+    f.change('gen-style', 'AB{Description}');
+    assert.match(f.el('latent-count').textContent, /2001 \/ 2000/);
+    await assert.rejects(f.debug.generateImage(preview.value), /2001/);
+    assert.equal(f.calls.length, 3);
+    assert.equal(preview.value.length, 1999);
+});
