@@ -1,6 +1,6 @@
 /*
  * 角色绑定回归（v1.8.38）
- *  · 画风 / 公共块 / 角色锚点 可以跟角色卡绑定；打开或切到这张卡的聊天时自动切过去
+ *  · 画风 / 公共块 / 角色锚点 / 提取规则 可以跟角色卡绑定；站点有专用预设时优先使用
  *  · 没绑定的卡什么都不动；临时手动换掉的，下次切聊天按绑定切回来
  *  · 绑定的某一项被删掉时跳过那一项，其余照切；群聊（酒馆不给角色）不参与
  */
@@ -33,6 +33,12 @@ function seed() {
             { id: 'a_fang', name: '方某某锚点', text: 'fang anchor' },
         ]),
         anchorsId: 'a_default',
+        rulesJson: JSON.stringify([
+            { id: 'r_default', name: '常规', text: 'general rule' },
+            { id: 'r_fang', name: '方某某提取', text: 'fang rule' },
+            { id: 'r_empty', name: '空规则', text: '' },
+        ]),
+        rulesId: 'r_default',
     };
 }
 const FANG_BIND = { name: '方某某', style: 's_fang', common: 'c_fang', anchors: 'a_fang' };
@@ -108,7 +114,9 @@ test('切到绑定了的卡：画风、公共块、角色锚点自动切过去�
     assert.equal(f.q('#sdg-common').value, 'c_fang', '公共块编辑区显示方某某公共块');
     assert.equal(f.q('#sdg-anch-p').value, 'a_fang', '锚点下拉显示方某某锚点');
     assert.match(f.status(), /^已按「方某某」的绑定切换：画风「方某某画风」、公共块「方某某公共块」、锚点「方某某锚点」$/);
-    assert.match(f.info(), /^「方某某」已绑定：画风「方某某画风」· 公共块「方某某公共块」· 锚点「方某某锚点」$/);
+    assert.match(f.info(), /^「方某某」已绑定：画风「方某某画风」· 公共块「方某某公共块」· 锚点「方某某锚点」· 提取规则「未绑定」$/);
+    assert.equal(f.settings.rulesId, 'r_default');
+    assert.deepEqual(plain(f.settings.cardBinds['fang.png']), FANG_BIND);
 });
 
 test('已经切好的再切一次聊天：不重复写盘、不刷状态', t => {
@@ -148,28 +156,37 @@ test('临时手动换成别的，下次切聊天按绑定切回来', t => {
     assert.deepEqual(pick(f.active(), ['style', 'styleCommon', 'anchors']), FANG_SET);
 });
 
-test('在一张卡上点「绑定到当前角色卡」记下当时的三项；点「解除绑定」删掉', t => {
+test('在一张卡上点「绑定到当前角色卡」记下当时的四项；点「解除绑定」删掉', t => {
     const f = fixture(t);
     f.ctx.characterId = 1;                       /* 李某某 */
     f.choose('#sdg-style', 's_li');
     f.choose('#sdg-style-common', 'c_general');
     f.choose('#sdg-anch-p', 'a_fang');
+    f.choose('#sdg-rules-p', 'r_fang');
+    assert.equal(f.q('#sdg-cardbind-rules').value, 'r_fang');
     assert.equal(f.q('#sdg-cardbind-clear').disabled, true);
 
     f.q('#sdg-cardbind-save').click();
 
-    assert.deepEqual(plain(f.settings.cardBinds), { 'li.png': { name: '李某某', style: 's_li', common: 'c_general', anchors: 'a_fang' } });
-    assert.match(f.info(), /^「李某某」已绑定：画风「李某某画风」· 公共块「通用公共块」· 锚点「方某某锚点」$/);
+    assert.deepEqual(plain(f.settings.cardBinds), { 'li.png': { name: '李某某', style: 's_li', common: 'c_general', anchors: 'a_fang', rules: 'r_fang' } });
+    assert.match(f.info(), /^「李某某」已绑定：画风「李某某画风」· 公共块「通用公共块」· 锚点「方某某锚点」· 提取规则「方某某提取」$/);
     assert.equal(f.q('#sdg-cardbind-clear').disabled, false);
     /* 绑定之后手动换掉，再切聊天：回到绑定的那一套 */
     f.choose('#sdg-style', 's_default');
     f.choose('#sdg-anch-p', 'a_default');
+    f.choose('#sdg-rules-p', 'r_default');
     f.openChat();
     assert.deepEqual(pick(f.active(), ['style', 'styleCommon', 'commonId', 'anchors']), { style: 's_li', styleCommon: 'c_general', commonId: 'c_general', anchors: 'a_fang' });
+    assert.equal(f.q('#sdg-rules-p').value, 'r_fang');
+    assert.equal(f.q('#sdg-rules').value, 'fang rule');
+    assert.equal(f.settings.extRules, 'fang rule');
 
     f.q('#sdg-cardbind-clear').click();
 
     assert.deepEqual(plain(f.settings.cardBinds), {});
+    f.choose('#sdg-rules-p', 'r_default');
+    f.openChat();
+    assert.equal(f.settings.rulesId, 'r_default');
     assert.deepEqual(pick(f.active(), ['style', 'anchors']), { style: 's_li', anchors: 'a_fang' }, '解除绑定后现在的选择保持不动');
     assert.match(f.info(), /^「李某某」还没绑定/);
 });
@@ -208,6 +225,7 @@ test('群聊没有单张卡：不自动切，按钮是灰的，也绑不了', t 
     assert.equal(f.saveCount(), saves);
     assert.match(f.info(), /^现在不是单个角色的聊天/);
     assert.equal(f.q('#sdg-cardbind-save').disabled, true);
+    assert.equal(f.q('#sdg-cardbind-rules').disabled, true);
     assert.equal(f.q('#sdg-cardbind-clear').disabled, true);
 
     f.debug.bindCard();                          /* 就算按钮的事件硬来一下，也不该存 */
@@ -252,4 +270,60 @@ test('打开面板时会刷新绑定信息（角色改了名也跟着显示新�
 
     assert.ok(f.q('#sdg-panel').classList.contains('show'), '面板打开了');
     assert.match(f.info(), /^「方某某·改」已绑定/);
+});
+
+test('角色绑定里的提取规则点绑定后生效，未保存的选择不串到另一张卡', t => {
+    const f = fixture(t, { cardBinds: { 'fang.png': FANG_BIND } });
+    f.openChat();
+    const before = f.saveCount();
+    f.choose('#sdg-cardbind-rules', 'r_fang');
+    assert.equal(f.settings.extRules, 'general rule');
+    assert.equal(f.settings.cardBinds['fang.png'].rules, undefined);
+    assert.equal(f.saveCount(), before);
+    f.ctx.characterId = 1;
+    f.openChat();
+    assert.equal(f.q('#sdg-cardbind-rules').value, 'r_default');
+    f.ctx.characterId = 0;
+    f.openChat();
+    f.choose('#sdg-cardbind-rules', 'r_fang');
+    f.q('#sdg-cardbind-save').click();
+    assert.deepEqual(plain(f.settings.cardBinds['fang.png']), { ...FANG_BIND, rules: 'r_fang' });
+    assert.equal(f.settings.extRules, 'fang rule');
+    assert.equal(f.q('#sdg-rules-p').value, 'r_fang');
+    assert.match(f.info(), /提取规则「方某某提取」/);
+    f.choose('#sdg-rules-p', 'r_default');
+    const reloaded = fixture(t, plain(f.settings));
+    reloaded.runTimers(800);
+    assert.equal(reloaded.settings.extRules, 'fang rule');
+    assert.equal(reloaded.q('#sdg-cardbind-rules').value, 'r_fang');
+    const saves = reloaded.saveCount();
+    reloaded.openChat();
+    assert.equal(reloaded.saveCount(), saves);
+});
+
+test('角色按编号绑定提取规则，改名仍生效，删除后跳过，空规则清掉上张卡的正文', t => {
+    const f = fixture(t, { cardBinds: {
+        'fang.png': { ...FANG_BIND, rules: 'r_fang' },
+        'li.png': { name: '李某某', style: 's_li', anchors: 'a_default', common: '', rules: 'r_empty' },
+    } });
+    f.openChat();
+    f.w.prompt = () => '改名后的规则';
+    f.q('.sdg-p-ren[data-k=rules]').click();
+    assert.match(f.info(), /提取规则「改名后的规则」/);
+    f.ctx.characterId = 1;
+    f.openChat();
+    assert.equal(f.settings.extRules, '');
+    assert.equal(f.q('#sdg-rules').value, '');
+    f.ctx.characterId = 0;
+    f.openChat();
+    assert.equal(f.settings.extRules, 'fang rule');
+    f.w.confirm = () => true;
+    f.q('.sdg-p-del[data-k=rules]').click();
+    assert.match(f.info(), /提取规则「已删除」/);
+    f.choose('#sdg-rules-p', 'r_empty');
+    f.choose('#sdg-anch-p', 'a_default');
+    f.openChat();
+    assert.equal(f.settings.rulesId, 'r_empty');
+    assert.equal(f.settings.extRules, '');
+    assert.equal(f.settings.anchorsId, 'a_fang');
 });

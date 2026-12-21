@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.74
+ *  咕叽画室 · DrawGen v1.8.75
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.74";
+    const VERSION = "1.8.75";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -237,7 +237,7 @@
         commonsJson: "", commonId: "",   // 公共块：[{id,name,value}]，画风的 common 字段挂其中一份；commonId = 编辑区当前选中的
         rulesJson: "", rulesId: "",      // 提取规则预设
         anchorsJson: "", anchorsId: "",  // 角色锚点预设
-        cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors } }
+        cardBinds: {},                   // 角色绑定：{ "<角色头像文件名>": { name, style, common, anchors, rules } }
         grokSize: "1024x1024",
         latentSteps: "4", latentSeed: "", latentStyleId: "", latentRulesId: "",
         genQuality: "",            // 画质参数：GPT 2.5 系 low/medium/high/xhigh/max；Grok low/medium/auto；留空不发送（随站点档案保存）
@@ -1904,14 +1904,33 @@
         const ti = q("#sdg-ext-tavern-info");
         if (ti) { ti.textContent = note; setCss(ti, "display", note ? "" : "none"); }
     }
+    /* 仅画室真正离开 Latent 时恢复当前角色。小手机独立选站只操作配置副本。 */
+    function restoreCardAfterLatent(previousEndpoint) {
+        if (!isLatentSite(previousEndpoint) || isLatentSite(cfg().genEndpoint)) return;
+        const card = currentCard();
+        if (!card || !cardBinds()[card.avatar]) return;
+        const picker = q("#sdg-cardbind-rules");
+        if (picker) delete picker.dataset.base;
+        applyCardBind();
+        return card;
+    }
+    function activateProfile(kind, profile, updatedList) {
+        const c = cfg(), previous = c.genEndpoint;
+        applyProfile(kind, profile);
+        c[profIdKey(kind)] = profile.id;
+        if (updatedList) c[profJsonKey(kind)] = JSON.stringify(updatedList);
+        const restored = kind === "gen" && restoreCardAfterLatent(previous);
+        saveNow();
+        refreshSiteUI(kind);
+        return restored;
+    }
     function switchProfile(kind, id) {
         const list = getProfiles(kind);
         for (const p of list) {
             if (p.id !== id) continue;
-            applyProfile(kind, p);
-            saveCritical(profIdKey(kind), id);
-            refreshSiteUI(kind);
-            setStatus("已切到站点「" + (p.name || "未命名") + "」", C_OK);
+            const card = activateProfile(kind, p);
+            setStatus("已切到站点「" + (p.name || "未命名") + "」" +
+                (card ? " · 已恢复「" + (card.name || "当前角色") + "」的绑定" : ""), C_OK);
             return;
         }
     }
@@ -1932,10 +1951,7 @@
             p.proxy = DEFAULTS.genProxy;
         }
         list.push(p);
-        cfg()[profIdKey(kind)] = p.id;
-        applyProfile(kind, p);
-        saveProfiles(kind, list);
-        refreshSiteUI(kind);
+        activateProfile(kind, p, list);
         setStatus(latent ? "填好 Key 后点「测试连接」查看队列" : "已新建站点「" + p.name + "」，填地址和 Key", C_OK);
     }
     function renameProfile(kind) {
@@ -1952,10 +1968,7 @@
         const cur = activeProfile(kind);
         if (!window.confirm("删掉站点「" + (cur.name || "") + "」？")) return;
         list = list.filter(function (p) { return p.id !== cur.id; });
-        cfg()[profIdKey(kind)] = list[0].id;
-        applyProfile(kind, list[0]);
-        saveProfiles(kind, list);
-        refreshSiteUI(kind);
+        activateProfile(kind, list[0], list);
     }
 
     /* ============================================================
@@ -2116,6 +2129,7 @@
             refreshCommonUI(followCommon && !moss);
             refreshLatentCount();
         }
+        if (kind === "rules") refreshCardBindUI();
     }
 
     /* ============================================================
@@ -2525,14 +2539,15 @@
     }
 
     /* ============================================================
-       角色绑定（1.8.38）：画风 / 公共块 / 角色锚点 跟着角色卡走
-       cardBinds = { "<角色头像文件名>": { name, style, common, anchors } }
-       打开或切到这张卡的聊天时，按绑定把三项切好；没绑定的卡什么都不动。
+       角色绑定：画风 / 公共块 / 角色锚点 / 提取规则 跟着角色卡走
+       cardBinds = { "<角色头像文件名>": { name, style, common, anchors, rules } }
+       旧绑定没有 rules 时保留当前规则。切卡只更新常规预设，站点绑定在展示和请求时优先。
        按头像文件名认卡（改角色名不会认错）；群聊没有单张卡，不参与。
        ============================================================ */
     function currentCard() {
         try {
             const c = ctx(), id = c && c.characterId;
+            if (c?.groupId != null && c.groupId !== "") return null;
             const ch = (id !== undefined && id !== null && c.characters) ? c.characters[id] : null;
             return ch && ch.avatar ? ch : null;
         } catch (e) { return null; }
@@ -2551,7 +2566,10 @@
         if (!b) return [];
         const done = [];
         const st = presetById("style", b.style);
-        if (st && activePreset("style").id !== st.id) { switchPreset("style", st.id); done.push("画风「" + (st.name || "未命名") + "」"); }
+        if (st && (cfg().styleId !== st.id || cfg().genStyle !== (st.value || ""))) {
+            switchPreset("style", st.id);
+            done.push("画风「" + (st.name || "未命名") + "」");
+        }
         if (st) {
             /* 公共块挂在画风上：绑定的画风就位之后，再把这张卡的那一份挂上去 */
             const want = String(b.common || "");
@@ -2564,7 +2582,16 @@
             }
         }
         const an = presetById("anchors", b.anchors);
-        if (an && activePreset("anchors").id !== an.id) { switchPreset("anchors", an.id); done.push("锚点「" + (an.name || "未命名") + "」"); }
+        if (an && (cfg().anchorsId !== an.id || cfg().extAnchors !== (an.text || ""))) {
+            switchPreset("anchors", an.id);
+            done.push("锚点「" + (an.name || "未命名") + "」");
+        }
+        const rule = presetById("rules", b.rules);
+        if (rule && (cfg().rulesId !== rule.id || cfg().extRules !== (rule.text || ""))) {
+            // choosePreset 会改写站点绑定。切卡仅切换其下的常规规则，离开 MOSS 后立即可用。
+            switchPreset("rules", rule.id);
+            done.push("提取规则「" + (rule.name || "未命名") + "」");
+        }
         if (done.length) { refreshPresetUI("style"); refreshPresetUI("anchors"); refreshCommonUI(); }
         return done;
     }
@@ -2575,16 +2602,21 @@
         const done = applyCardBind();
         refreshCardBindUI();
         if (done.length && isLatentSite(cfg().genEndpoint)) {
-            setStatus("MOSS · " + latentStyle().name + " · 提取锚点「" + activePreset("anchors").name + "」", C_OK);
+            setStatus("MOSS · " + latentStyle().name + " · 规则「" + editingPreset("rules").name +
+                "」· 锚点「" + activePreset("anchors").name + "」", C_OK);
         } else if (done.length) setStatus("已按「" + (card.name || b.name || "这张卡") + "」的绑定切换：" + done.join("、"), C_OK);
     }
-    /* 把这张卡现在选的画风、挂的公共块、角色锚点记下来 */
+    /* 保存常规画风与规则，避免把站点临时覆盖的预设写进角色卡。 */
     function bindCard() {
         const card = currentCard();
         if (!card) { setStatus("现在不是单个角色的聊天，没有可以绑定的角色卡", C_WARN); return; }
         const st = activePreset("style");
+        const picker = q("#sdg-cardbind-rules");
+        const rule = (picker?.dataset.avatar === card.avatar && presetById("rules", picker.value)) || activePreset("rules");
         const all = Object.assign({}, cardBinds());
-        all[card.avatar] = { name: String(card.name || ""), style: st.id, common: String(st.common || ""), anchors: activePreset("anchors").id };
+        all[card.avatar] = { name: String(card.name || ""), style: st.id, common: String(st.common || ""),
+            anchors: activePreset("anchors").id, rules: rule.id };
+        if (cfg().rulesId !== rule.id) switchPreset("rules", rule.id);
         saveCritical("cardBinds", all);
         refreshCardBindUI();
         setStatus("已绑定「" + (card.name || "这张卡") + "」：以后打开或切到这张卡的聊天时自动切换", C_OK);
@@ -2602,6 +2634,19 @@
         const info = q("#sdg-cardbind-info"), bSave = q("#sdg-cardbind-save"), bClear = q("#sdg-cardbind-clear");
         if (!info) return;
         const card = currentCard();
+        const picker = q("#sdg-cardbind-rules");
+        if (picker) {
+            // 选项尚未确认时仅在同一张卡、同一常规规则下保留。站点专用规则不参与默认选择。
+            const list = getPresets("rules"), base = activePreset("rules", list).id;
+            const keep = card && picker.dataset.avatar === card.avatar && picker.dataset.base === base &&
+                list.some(p => p.id === picker.value);
+            const selected = keep ? picker.value : base;
+            picker.dataset.avatar = card?.avatar || "";
+            picker.dataset.base = base;
+            picker.disabled = !card;
+            picker.innerHTML = list.map(p => '<option value="' + esc(p.id) + '">' + esc(p.name || "未命名") + '</option>').join("");
+            picker.value = selected;
+        }
         if (!card) {
             info.textContent = "现在不是单个角色的聊天（群聊，或还没打开角色卡），没有可以绑定的卡。";
             if (bSave) bSave.disabled = true;
@@ -2612,12 +2657,14 @@
         if (bSave) bSave.disabled = false;
         if (bClear) bClear.disabled = !b;
         if (!b) {
-            info.textContent = "「" + who + "」还没绑定。先把画风、挂公共块、角色锚点选成这张卡要用的，再点「绑定到当前角色卡」。";
+            info.textContent = "「" + who + "」还没绑定。";
             return;
         }
         const st = presetById("style", b.style), an = presetById("anchors", b.anchors), cb = b.common ? commonById(b.common) : null;
+        const rule = presetById("rules", b.rules);
         info.textContent = "「" + who + "」已绑定：画风「" + (st ? st.name || "未命名" : "已删除") + "」· 公共块「"
-            + (b.common ? (cb ? cb.name || "未命名" : "已删除") : "不挂") + "」· 锚点「" + (an ? an.name || "未命名" : "已删除") + "」";
+            + (b.common ? (cb ? cb.name || "未命名" : "已删除") : "不挂") + "」· 锚点「" + (an ? an.name || "未命名" : "已删除")
+            + "」· 提取规则「" + (rule ? rule.name || "未命名" : b.rules ? "已删除" : "未绑定") + "」";
     }
     function presetRowHTML(kind, title, extraBtns) {
         const P = PRESETS[kind], id = P.selId.slice(1);
@@ -7109,7 +7156,7 @@
                     field("挂公共块", '<select id="sdg-style-common"></select>') +
                     bigField("sdg-gen-style", "genStyle", 6, STYLE_DEFAULT, "画风") +
                     '<div id="sdg-style-help" class="sdg-hint">{Description} 描述 · {Common} 公共块 · 分层 {Camera} {Env} {Mood} {Chars} {Outfit} {Pose}。可导入或导出 JSON，不含角色锚点、API 与密钥。</div>' +
-                    '<div id="sdg-latent-help" class="sdg-hint">MOSS 只发送绑定画风和 {Description}。切回其他站点会恢复原画风、提取规则、公共块和分层设置。</div>') +
+                    '<div id="sdg-latent-help" class="sdg-hint">MOSS 只发送绑定画风和 {Description}。离开 Latent 时恢复当前角色的绑定和原分层设置。</div>') +
                     foldHTML("common", "公共块",
                         field("公共块", '<div class="sdg-siterow">' +
                             '<select id="sdg-common"></select>' +
@@ -7121,9 +7168,10 @@
                         '<div class="sdg-hint">各画风共用，拼在画风后面；画风里写 {Common} 就放在那里。</div>') +
                     foldHTML("cardbind", "角色绑定",
                         '<div id="sdg-cardbind-info" class="sdg-hint"></div>' +
+                        '<div class="sdg-card-rule"><label for="sdg-cardbind-rules">提取规则</label><select id="sdg-cardbind-rules"></select></div>' +
                         '<div class="sdg-btns"><button type="button" id="sdg-cardbind-save">' + glyph("cardbind") + '绑定到当前角色卡</button><button type="button" id="sdg-cardbind-clear">解除绑定</button></div>' +
-                        '<div class="sdg-hint" id="sdg-cardbind-help">记下这张卡现在选的画风、挂的公共块和角色锚点；以后打开或切到这张卡的聊天时自动切过去。没绑定的卡保持现状不动。</div>' +
-                        '<div class="sdg-hint" id="sdg-latent-card-help">角色卡保存常规画风、公共块和角色锚点。使用 MOSS 时只沿用角色锚点辅助提取，画风跟随站点。</div>') +
+                        '<div class="sdg-hint" id="sdg-cardbind-help">绑定后，画风、公共块、锚点和提取规则随角色切换。站点已绑定的项目优先。</div>' +
+                        '<div class="sdg-hint" id="sdg-latent-card-help">MOSS 优先使用站点绑定，跳过公共块。切回普通站点会恢复当前角色的画风、公共块、锚点和提取规则。</div>') +
                     foldHTML("site", "提取站点",
                     siteRowHTML("ext") +
                     field("接口", '<select id="sdg-ext-api"><option value="openai">OpenAI 兼容</option><option value="vertex">Vertex 直连</option><option value="tavern">酒馆 API（选酒馆里的连接档案）</option></select>') +
@@ -7317,7 +7365,7 @@
         /* 画风 / 提取规则 / 角色锚点 预设 */
         bindPresets();
 
-        /* 角色绑定：画风 / 公共块 / 角色锚点 跟着角色卡走 */
+        /* 角色绑定：画风 / 公共块 / 角色锚点 / 提取规则 */
         const cbSave = q("#sdg-cardbind-save"); if (cbSave) cbSave.addEventListener("click", bindCard);
         const cbClear = q("#sdg-cardbind-clear"); if (cbClear) cbClear.addEventListener("click", unbindCard);
         refreshCardBindUI();
@@ -7402,8 +7450,9 @@
         on(pre + "-site-del", "click", function () { delProfile(kind); });
 
         on(pre + "-endpoint", "change", function (e) {
+            const previous = cfg().genEndpoint;
             saveProfileField(kind, "endpoint", e.target.value);
-            if (kind === "gen") refreshSiteUI(kind);
+            if (kind === "gen") { restoreCardAfterLatent(previous); refreshSiteUI(kind); }
         });
         on(pre + "-key", "change", function (e) { saveProfileField(kind, "key", e.target.value); });
         if (kind === "gen") {
@@ -7873,7 +7922,7 @@
             });
             if (c.event_types.CHAT_CHANGED) {
                 c.eventSource.on(c.event_types.CHAT_CHANGED, function () {
-                    /* 1.8.38：先按这张卡的绑定把画风 / 公共块 / 角色锚点切好；出错了也不能耽误下面的清理 */
+                    /* 先按当前卡的绑定切换预设，出错也不能耽误下面的清理。 */
                     try { cardBindOnOpen(); } catch (e) { log("角色绑定切换出错:", e && e.message); }
                     currentIdx = -1; layersFresh = false;
                     setPreview("");

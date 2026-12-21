@@ -471,3 +471,149 @@ test('MOSS 可换绑、改名、删除和重选提取规则，空规则不带上
     assert.match(f.el('latent-style-hint').textContent, /沿用常规提取规则/);
     assert.equal(f.settings.extRules, 'LONG_RULE');
 });
+
+function boundCards(t, { siteRules = true } = {}) {
+    const rules = [
+        { id: 'wide', name: '远景', text: 'WIDE_RULE' },
+        { id: 'close', name: '近景', text: 'CLOSE_RULE' },
+    ];
+    if (siteRules) rules.push({ id: 'm', name: 'moss提取', text: 'MOSS_RULE' });
+    const f = styleFixture(t, {
+        rulesJson: JSON.stringify(rules), rulesId: 'wide', anchorsId: 'a',
+        anchorsJson: JSON.stringify([{ id: 'a', name: '甲锚点', text: 'A_ANCHOR' }, { id: 'b', name: '乙锚点', text: 'B_ANCHOR' }]),
+        cardBinds: {
+            'a.png': { name: '甲', style: 'plain', common: '', anchors: 'a', rules: 'wide' },
+            'b.png': { name: '乙', style: 'ink', common: 'common', anchors: 'b', rules: 'close' },
+        },
+    });
+    const ctx = f.w.SillyTavern.getContext();
+    ctx.characterId = 0;
+    ctx.characters = [{ name: '甲', avatar: 'a.png' }, { name: '乙', avatar: 'b.png' }];
+    f.debug.cardBindOnOpen();
+    return { ...f, ctx };
+}
+
+test('Latent 上从甲换到乙，站点画风和规则优先，退出时自动恢复乙的四项及原分层开关', async t => {
+    const f = boundCards(t);
+    const { ctx, settings, change, debug, el } = f;
+    const original = JSON.stringify(settings.cardBinds);
+    change('gen-site', 'moss');
+    ctx.characterId = 1;
+    debug.cardBindOnOpen();
+    assert.equal(el('style').value, 'kr');
+    assert.equal(el('rules-p').value, 'm');
+    assert.equal(el('rules').value, 'MOSS_RULE');
+    assert.equal(el('cardbind-rules').value, 'close');
+    assert.equal(el('anch-p').value, 'b');
+    assert.equal(el('style-common').value, '');
+    assert.equal(debug.buildFinalPrompt('gate'), 'soft light\ngate');
+    f.respond({ choices: [{ message: { content: 'gate' } }] }, { choices: [{ message: { content: 'gate' } }] });
+    await debug.callSubAI('门口', '', null);
+    const atSite = f.calls[0].body.messages[1].content;
+    assert.match(atSite, /MOSS_RULE/);
+    assert.match(atSite, /B_ANCHOR/);
+    assert.doesNotMatch(atSite, /A_ANCHOR|WIDE_RULE|CLOSE_RULE|COMMON_PRIVATE/);
+    change('anch-p', 'a');
+    change('cardbind-rules', 'wide'); // 尚未点绑定
+    change('gen-site', 'daily');
+    assert.equal(el('gen-site').value, 'daily');
+    assert.equal(el('style').value, 'ink');
+    assert.equal(el('style-common').value, 'common');
+    assert.equal(el('anch-p').value, 'b');
+    assert.equal(el('rules-p').value, 'close');
+    assert.equal(el('cardbind-rules').value, 'close');
+    assert.equal(el('layered').checked, true);
+    assert.equal(debug.buildFinalPrompt('gate'), 'ink, gate\n\nCOMMON_PRIVATE');
+    assert.match(el('status').textContent, /已恢复「乙」/);
+    await debug.callSubAI('门口', '', null);
+    const normal = f.calls[1].body.messages[1].content;
+    assert.match(normal, /CLOSE_RULE/);
+    assert.match(normal, /B_ANCHOR/);
+    assert.doesNotMatch(normal, /MOSS_RULE|A_ANCHOR|WIDE_RULE/);
+    assert.equal(JSON.stringify(settings.cardBinds), original);
+    change('gen-site', 'moss');
+    assert.equal(el('rules-p').value, 'm');
+    assert.equal(el('style').value, 'kr');
+});
+
+test('离开 Latent 按角色绑定重新套用四项，忽略进入前的临时改动及普通站点间的切换', t => {
+    const { change, el, debug, w } = boundCards(t);
+    change('style', 'ink');
+    change('style-common', 'common');
+    change('anch-p', 'b');
+    change('rules-p', 'close');
+    change('gen-site', 'moss');
+    change('gen-site', 'daily');
+    assert.equal(el('style').value, 'plain');
+    assert.equal(el('style-common').value, '');
+    assert.equal(el('anch-p').value, 'a');
+    assert.equal(el('rules-p').value, 'wide');
+    assert.equal(debug.buildFinalPrompt('day'), 'watercolor, day');
+    change('rules-p', 'close');
+    w.prompt = () => '第二个普通站';
+    el('gen-site-add').click();
+    change('gen-site', 'daily');
+    assert.equal(el('rules-p').value, 'close');
+});
+
+test('Latent 上给角色换绑规则不会把站点预设写入角色卡，也不会覆盖站点绑定', t => {
+    const { settings, change, el } = boundCards(t);
+    change('gen-site', 'moss');
+    change('cardbind-rules', 'close');
+    assert.equal(settings.cardBinds['a.png'].rules, 'wide');
+    el('cardbind-save').click();
+    assert.equal(settings.cardBinds['a.png'].rules, 'close');
+    assert.equal(settings.cardBinds['a.png'].style, 'plain');
+    assert.equal(settings.cardBinds['a.png'].common, '');
+    assert.equal(el('rules-p').value, 'm');
+    assert.equal(el('style').value, 'kr');
+    assert.equal(el('rules').value, 'MOSS_RULE');
+    change('gen-site', 'daily');
+    assert.equal(el('rules-p').value, 'close');
+    assert.equal(settings.extRules, 'CLOSE_RULE');
+    const profile = JSON.parse(settings.genProfilesJson).find(p => p.id === 'moss');
+    assert.equal(profile.latentStyleId, 'kr');
+    assert.equal(profile.latentRulesId, 'm');
+});
+
+test('没有站点专用提取规则时沿用当前角色规则，退出 Latent 时跳过不存在的绑定', async t => {
+    const f = boundCards(t, { siteRules: false });
+    f.change('gen-site', 'moss');
+    f.ctx.characterId = 1;
+    f.debug.cardBindOnOpen();
+    assert.equal(f.el('style').value, 'kr');
+    assert.equal(f.el('rules-p').value, 'close');
+    assert.equal(f.settings.latentRulesId, '');
+    f.respond({ choices: [{ message: { content: 'gate' } }] });
+    await f.debug.callSubAI('门口', '', null);
+    assert.match(f.calls[0].body.messages[1].content, /CLOSE_RULE/);
+    f.settings.cardBinds['b.png'].rules = 'gone';
+    f.change('gen-site', 'daily');
+    assert.equal(f.el('rules-p').value, 'close');
+    assert.match(f.el('cardbind-info').textContent, /提取规则「已删除」/);
+    assert.equal(f.el('style').value, 'ink');
+});
+
+test('删除 Latent、切到新站点或改成普通地址也会恢复角色绑定，小手机独立选站不触发恢复', async t => {
+    const f = boundCards(t);
+    const { w, el, change } = f;
+    change('gen-site', 'moss');
+    change('anch-p', 'b');
+    f.respond({ data: [{ b64_json: image }] }, { path: '/user/images/day.png' });
+    await w.jijiDrawgen.draw('phone', 'daily');
+    assert.equal(el('anch-p').value, 'b');
+    assert.equal(el('gen-site').value, 'moss');
+    w.prompt = () => '新站';
+    el('gen-site-add').click();
+    assert.equal(el('anch-p').value, 'a');
+    change('gen-site', 'moss');
+    change('anch-p', 'b');
+    change('gen-endpoint', 'https://ordinary.test/v1');
+    assert.equal(el('anch-p').value, 'a');
+    change('gen-endpoint', 'https://latent.moe');
+    change('anch-p', 'b');
+    w.confirm = () => true;
+    el('gen-site-del').click();
+    assert.equal(el('anch-p').value, 'a');
+    assert.equal(el('gen-site').value, 'daily');
+});
