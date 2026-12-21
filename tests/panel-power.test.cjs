@@ -93,6 +93,17 @@ test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名',
     assert.equal(d.querySelector('#sdg-enabled').closest('label').textContent, '启用' + name);
 });
 
+test('生图连接区四行使用短标签和图标，提取站点保留原标签', t => {
+    const d = fixture(t).w.document;
+    const labels = d.querySelectorAll('#sdg-pane-gen .sdg-connections .sdg-field > label');
+    assert.deepEqual(Array.from(labels, label => [label.textContent, label.querySelector('use')?.getAttribute('href')]), [
+        ['站点', '#sdg-g-site'], ['地址', '#sdg-g-link'], ['Key', '#sdg-g-key'], ['模型', '#sdg-g-model'],
+    ]);
+    assert.equal(d.getElementById('sdg-gen-key').type, 'password');
+    assert.equal(d.getElementById('sdg-ext-endpoint').previousElementSibling.textContent, 'API 地址');
+    assert.equal(d.getElementById('sdg-ext-key').previousElementSibling.textContent, 'API Key');
+});
+
 test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和预览', t => {
     const { w } = fixture(t, { theme: 'night' });
     const d = w.document;

@@ -644,10 +644,14 @@
     border-radius: 16px !important;
 }
 .sdg-connections .sdg-field {
-    display: grid !important; grid-template-columns: 62px minmax(0, 1fr) !important;
-    align-items: center !important; column-gap: 6px !important; min-height: 35px !important;
+    /* 14px 图标、4px 间距、两个 13px 汉字。Key 行也沿用同一列宽。 */
+    display: grid !important; grid-template-columns: 44px minmax(0, 1fr) !important;
+    align-items: center !important; column-gap: 5px !important; min-height: 35px !important;
 }
-.sdg-connections .sdg-field > label { margin: 0 !important; }
+.sdg-connections .sdg-field > label {
+    display: flex !important; align-items: center !important;
+    margin: 0 !important; white-space: nowrap !important;
+}
 .sdg-connections .sdg-field > input.sdg-model-input { grid-column: 2 !important; }
 .sdg-pane.on { display: block !important; }
 .sdg-pane h5 {
@@ -1342,7 +1346,6 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     .sdg-wordmark { font-size: 16px !important; }
 }
 @media (max-width: 370px) {
-    .sdg-connections .sdg-field { grid-template-columns: 53px minmax(0, 1fr) !important; }
     .sdg-main-btns button { padding: 6px 3px !important; gap: 3px !important; }
 }
 @media (max-width: 720px) {

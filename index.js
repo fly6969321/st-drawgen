@@ -6282,6 +6282,8 @@
         outfit: "m8 4-5 3 2 5 3-1v9h8v-9l3 1 2-5-5-3a4 4 0 0 1-8 0Z",
         pose: "M14 4a1.8 1.8 0 1 0 3.6 0A1.8 1.8 0 1 0 14 4Zm-1 4-4 6 5 2 1 5M4 19l5-5m-5-4 5-1 3-2 4 4 4 1",
         model: "m3 7 9-4 9 4-9 5-9-5Zm0 0v10l9 4 9-4V7m-9 5v9",
+        link: "m10 14 4-4M8 10l-3 3a4.25 4.25 0 0 0 6 6l3-3m-4-8 3-3a4.25 4.25 0 0 1 6 6l-3 3",
+        key: "M11 10a5.5 5.5 0 1 1 3 3L6 21H3v-4l8-7Zm5-3h.1M6 14.5l2.5 2.5",
         sun: "M8 12a4 4 0 1 0 8 0 4 4 0 1 0-8 0Zm4-10v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1",
         moon: "M20 15.3a8.8 8.8 0 0 1-11.3-12A9 9 0 1 0 20 15.3Z",
         plus: "M12 5v14M5 12h14", close: "m7 7 10 10m0-10L7 17", check: "m4 12 5 5L20 6",
@@ -6698,8 +6700,8 @@
                 /* ========== 生图页 ========== */
                 '<section class="sdg-pane" id="sdg-pane-gen">' +
                     '<div class="sdg-connections">' + siteRowHTML("gen") +
-                    field("API 地址", textInput("sdg-gen-endpoint", "genEndpoint", "https://api.xxx.com/v1")) +
-                    field("API Key", textInput("sdg-gen-key", "genKey", "", "password")) +
+                    field("地址", textInput("sdg-gen-endpoint", "genEndpoint", "https://api.xxx.com/v1"), "link") +
+                    field("Key", textInput("sdg-gen-key", "genKey", "", "password"), "key") +
                     modelRowHTML("gen") + '</div>' +
                     field("尺寸", textInput("sdg-grok-size", "grokSize", "1024x1024")) +
                     field("画质 quality", '<select id="sdg-gen-quality">' +
