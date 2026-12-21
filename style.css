@@ -1064,9 +1064,9 @@
     flex: 0 0 auto;
     padding: 4px 7px;
     border-radius: 6px;
-    border: 1px solid var(--sdg-field-line);
-    background: var(--sdg-berry);
-    color: var(--sdg-berry-ink);
+    border: 1px solid var(--sdg-matcha-line);
+    background: var(--sdg-matcha-soft) !important;
+    color: var(--sdg-matcha-ink) !important;
     font: inherit;
     font-size: 12px;
     line-height: 1.2;
