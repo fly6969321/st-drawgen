@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.70 */
+/* 咕叽画室 · DrawGen v1.8.71 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -178,80 +178,80 @@
 @layer sdg {
 
 /* ============================================================
-   奶油纸、可可、豆沙与雾蓝：夜版默认，日版覆盖
+   抹茶绿与草莓粉。手机与桌面共用不透明纸色，避免壁纸透色。
    ============================================================ */
 #sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, #sdgd-root, #sdg-image-preview {
     --sdg-font: "DrawGen Round", "DrawGen Common", "DrawGen Extended", system-ui, sans-serif !important;
-    --sdg-standalone: #413c43ed !important;
-    --sdg-option: #433f45 !important;
-    --sdg-bg: #37343bd9 !important;
-    --sdg-bg2: #655c605a !important;
-    --sdg-field: #403d444a !important;
-    --sdg-btn: #b7acaa21 !important;
-    --sdg-fg: #fff7f1 !important;
-    --sdg-fg2: #f2e6df !important;
-    --sdg-dim: #e2d4d0 !important;
-    --sdg-line: #f3ded325 !important;
-    --sdg-field-line: #ebd4cb52 !important;
-    --sdg-accent: #ebc0b9 !important;
-    --sdg-accent-fg: #392b29 !important;
-    --sdg-accent-soft: #dfafb42c !important;
-    --sdg-blush: #d6a5aa4f !important;
-    --sdg-blush-ink: #fff0ec !important;
-    --sdg-blue: #a4c6d34a !important;
-    --sdg-blue-ink: #e4f0f5 !important;
-    --sdg-blue-soft: #93b7c529 !important;
-    --sdg-rose: #c89c9f2e !important;
-    --sdg-gen-fill: #70585f !important;
-    --sdg-panel-edge: #634c53 !important;
-    --sdg-rose-ink: #ffdbdb !important;
-    --sdg-ok: #d5e9ed !important;
-    --sdg-err: #f4b6b1 !important;
-    --sdg-err-soft: #cd9c9e2c !important;
-    --sdg-warn: #f2cbb8 !important;
-    --sdg-check: #916766 !important;
-    --sdg-grid: #ede0db16 !important;
-    --sdg-rule: #fff1e815 !important;
-    --sdg-key-edge: #eeddd93a !important;
-    --sdg-paper-dot: #f0dfd81a !important;
-    --sdg-shadow: 0 8px 26px #17141c29, 0 1px 3px #17141c1f !important;
+    --sdg-standalone: var(--sdg-bg2) !important;
+    --sdg-option: var(--sdg-bg2) !important;
+    --sdg-bg: #222e24 !important;
+    --sdg-bg2: #343c31 !important;
+    --sdg-field: #282f28 !important;
+    --sdg-btn: var(--sdg-matcha-soft) !important;
+    --sdg-fg: #f1efe0 !important;
+    --sdg-fg2: #e1e9d4 !important;
+    --sdg-dim: #becbb0 !important;
+    --sdg-line: #566850 !important;
+    --sdg-field-line: #6b7b64 !important;
+    --sdg-accent: #f1afc0 !important;
+    --sdg-accent-fg: #38252c !important;
+    --sdg-accent-soft: var(--sdg-berry-soft) !important;
+    --sdg-berry: #794058 !important;
+    --sdg-berry-soft: #603747 !important;
+    --sdg-berry-line: #b4667e !important;
+    --sdg-berry-ink: #ffe9ef !important;
+    --sdg-matcha: #507043 !important;
+    --sdg-matcha-soft: #394f30 !important;
+    --sdg-matcha-line: #7ba36c !important;
+    --sdg-matcha-ink: #edfbdc !important;
+    --sdg-paper-edge: #8f5a6b !important;
+    --sdg-fold-tint: #403a37 !important;
+    --sdg-panel-edge: #617e53 !important;
+    --sdg-ok: #d3eabb !important;
+    --sdg-err: #ffb9b9 !important;
+    --sdg-err-soft: #653b42 !important;
+    --sdg-warn: #f0d39a !important;
+    --sdg-check: #c3758e !important;
+    --sdg-grid: #d4eabb26 !important;
+    --sdg-rule: #647c5e80 !important;
+    --sdg-key-edge: #19231c50 !important;
+    --sdg-paper-dot: #617e536d !important;
+    --sdg-shadow: 0 8px 26px #10191140, 0 1px 3px #10191130 !important;
 }
 #sdg-panel[data-theme="day"], #sdg-ball[data-theme="day"], #sdg-editor[data-theme="day"],
 :where(html[data-sdg-theme="day"]) :is(.sdg-slot, #sdgd-root, #sdg-image-preview) {
     color-scheme: only light !important;
-    --sdg-standalone: #fffcf5ec !important;
-    --sdg-option: #fffaf2 !important;
-    --sdg-bg: #fffcf5cf !important;
-    --sdg-bg2: #fffffb85 !important;
-    --sdg-field: #fffffc79 !important;
-    --sdg-btn: #f1e9e25f !important;
-    --sdg-fg: #50413e !important;
-    --sdg-fg2: #665651 !important;
-    --sdg-dim: #6e605b !important;
-    --sdg-line: #aa908331 !important;
-    --sdg-field-line: #9e837448 !important;
-    --sdg-accent: #825957 !important;
-    --sdg-accent-fg: #fffaf1 !important;
-    --sdg-accent-soft: #eacdc652 !important;
-    --sdg-blush: #ebc0bb7d !important;
-    --sdg-blush-ink: #694b48 !important;
-    --sdg-blue: #bed4df82 !important;
-    --sdg-blue-ink: #405c67 !important;
-    --sdg-blue-soft: #c5dbe664 !important;
-    --sdg-rose: #efd3cd7a !important;
-    --sdg-gen-fill: #efd4d1 !important;
-    --sdg-panel-edge: #dcc1bc !important;
-    --sdg-rose-ink: #79534f !important;
-    --sdg-ok: #496773 !important;
-    --sdg-err: #8a4547 !important;
-    --sdg-err-soft: #f0cbca60 !important;
-    --sdg-warn: #805545 !important;
-    --sdg-check: #986d69 !important;
-    --sdg-grid: #d9cfc33c !important;
-    --sdg-rule: #b29f932d !important;
-    --sdg-key-edge: #b29b8e56 !important;
-    --sdg-paper-dot: #b7a59632 !important;
-    --sdg-shadow: 0 8px 24px #70594d16, 0 1px 3px #70594d10 !important;
+    --sdg-bg: #e7f1d6 !important;
+    --sdg-bg2: #fffdf4 !important;
+    --sdg-field: #fffffa !important;
+    --sdg-fg: #3c5035 !important;
+    --sdg-fg2: #4c5e43 !important;
+    --sdg-dim: #5b6450 !important;
+    --sdg-line: #c1d3aa !important;
+    --sdg-field-line: #b6c9a2 !important;
+    --sdg-accent: #963754 !important;
+    --sdg-accent-fg: #fffaf5 !important;
+    --sdg-berry: #ffdae4 !important;
+    --sdg-berry-soft: #ffe6ec !important;
+    --sdg-berry-line: #e9a0b4 !important;
+    --sdg-berry-ink: #762a45 !important;
+    --sdg-matcha: #b3d88f !important;
+    --sdg-matcha-soft: #e0f0c9 !important;
+    --sdg-matcha-line: #91b374 !important;
+    --sdg-matcha-ink: #304f20 !important;
+    --sdg-paper-edge: #efb7c4 !important;
+    --sdg-fold-tint: #fff6f1 !important;
+    --sdg-panel-edge: #89ab69 !important;
+    --sdg-ok: #395a29 !important;
+    --sdg-err: #983e42 !important;
+    --sdg-err-soft: #ffdfdf !important;
+    --sdg-warn: #86502f !important;
+    --sdg-check: #b85372 !important;
+    --sdg-grid: #b6cb9f5c !important;
+    --sdg-rule: #c1d3aa94 !important;
+    --sdg-key-edge: #6f8d542e !important;
+    --sdg-paper-dot: #89ab696d !important;
+    --sdg-shadow: 0 8px 24px #4c663e20, 0 1px 3px #45563212 !important;
 }
 
 /* ============================================================
@@ -310,10 +310,10 @@
 
 /* 画室顶栏。窄屏先缩短笔触，开关与三个圆钮保留各自的点击区域。 */
 #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, #70585f, #614e53 58%, #50434a) !important;
-    --sdg-head-glass: #fff1e512 !important;
-    --sdg-head-edge: #f7d7d34d !important;
-    --sdg-head-track: #da9397 !important;
+    --sdg-head-wash: linear-gradient(112deg, #465f40, #405539 54%, #673f4c) !important;
+    --sdg-head-glass: #fffcf414 !important;
+    --sdg-head-edge: #f8efd94d !important;
+    --sdg-head-track: #e199ae !important;
     display: flex !important;
     flex: none !important;
     align-items: center !important;
@@ -326,10 +326,10 @@
     user-select: none !important;
 }
 #sdg-panel[data-theme="day"] #sdg-panel-head {
-    --sdg-head-wash: linear-gradient(112deg, var(--sdg-gen-fill), #fbe5da 55%, #f4d3cf) !important;
-    --sdg-head-glass: #fffaf3ae !important;
-    --sdg-head-edge: #c998944f !important;
-    --sdg-head-track: #b56970 !important;
+    --sdg-head-wash: linear-gradient(112deg, #d5eab8, #e8f2d6 54%, #ffe1e9) !important;
+    --sdg-head-glass: #fffdf6b8 !important;
+    --sdg-head-edge: #86996952 !important;
+    --sdg-head-track: var(--sdg-check) !important;
 }
 .sdg-title, .sdg-wordmark, .sdg-head-r {
     display: inline-flex !important;
@@ -347,7 +347,7 @@
     gap: 1px !important;
     font: 700 19px/1.2 "DrawGen Title", var(--sdg-font) !important;
     letter-spacing: 1px !important;
-    color: var(--sdg-rose-ink) !important;
+    color: var(--sdg-matcha-ink) !important;
 }
 #sdg-panel-head small {
     font: 400 11px/1.2 var(--sdg-font) !important;
@@ -368,7 +368,7 @@
     height: 32px !important;
     margin: 0 !important;
     padding: 0 !important;
-    color: var(--sdg-rose-ink) !important;
+    color: var(--sdg-matcha-ink) !important;
     cursor: pointer !important;
     touch-action: manipulation !important;
 }
@@ -431,8 +431,8 @@
     width: 100% !important;
     min-height: 82px !important;
     resize: vertical !important;
-    background: repeating-linear-gradient(transparent 0 23px, var(--sdg-rule) 23px 24px) 0 4px / 100% 24px var(--sdg-field) !important;
-    border: solid var(--sdg-blush) !important;
+    background: repeating-linear-gradient(transparent 0 23px, var(--sdg-rule) 23px 24px) 0 4px / 100% 24px var(--sdg-bg2) !important;
+    border: solid var(--sdg-berry-line) !important;
     border-width: 0 0 0 2px !important;
     border-radius: 0 !important;
     padding: 4px 31px 4px 9px !important;
@@ -460,9 +460,18 @@
 .sdg-btns button:enabled:hover { background: var(--sdg-accent-soft) !important; color: var(--sdg-accent) !important; border-color: var(--sdg-accent) !important; }
 .sdg-btns button:enabled:active { background: var(--sdg-accent) !important; color: var(--sdg-accent-fg) !important; border-color: var(--sdg-accent) !important; }
 .sdg-btns button:disabled { opacity: 0.5 !important; cursor: not-allowed !important; }
-/* 工具条叠一层原「注入」的中性底色，细边沿用页签的粉、蓝两色。 */
-.sdg-main-btns { --sdg-action-line: var(--sdg-blush) !important; }
-.sdg-main-btns button:nth-child(even) { --sdg-action-line: var(--sdg-blue) !important; }
+/* 两组按钮从草莓粉开始。主工具条用注入键的浅绿，接口测试用抹茶绿。 */
+.sdg-main-btns, .sdg-model-actions {
+    --sdg-action-fill: var(--sdg-berry) !important;
+    --sdg-action-line: var(--sdg-berry-line) !important;
+    --sdg-action-ink: var(--sdg-berry-ink) !important;
+}
+#sdg-btn-inject, #sdg-btn-stop, #sdg-ext-test, #sdg-gen-test {
+    --sdg-action-fill: var(--sdg-matcha-soft) !important;
+    --sdg-action-line: var(--sdg-matcha-line) !important;
+    --sdg-action-ink: var(--sdg-matcha-ink) !important;
+}
+#sdg-ext-test, #sdg-gen-test { --sdg-action-fill: var(--sdg-matcha) !important; }
 .sdg-main-btns button {
     min-width: 0 !important;
     flex: 1 1 0 !important;
@@ -472,17 +481,13 @@
     font-size: 12px !important;
     font-weight: 400 !important;
 }
-.sdg-main-btns .sdg-primary { --sdg-action-ink: var(--sdg-blue-ink) !important; }
-#sdg-btn-generate { --sdg-action-ink: var(--sdg-blush-ink) !important; }
-.sdg-main-btns .sdg-danger { --sdg-action-ink: var(--sdg-err) !important; }
-.sdg-main-btns button, .sdg-main-btns button:enabled:is(:hover, :active) {
-    background: linear-gradient(var(--sdg-btn), var(--sdg-btn)), var(--sdg-btn) !important;
-    color: var(--sdg-action-ink, var(--sdg-fg)) !important;
+#sdg-panel :is(.sdg-main-btns, .sdg-model-actions) button {
+    background: var(--sdg-action-fill) !important;
+    color: var(--sdg-action-ink) !important;
     border-color: var(--sdg-action-line) !important;
 }
-.sdg-main-btns button:enabled:hover { box-shadow: 0 0 0 1px var(--sdg-action-line) !important; }
-.sdg-main-btns button:enabled:active { box-shadow: inset 0 0 0 1px currentColor !important; }
-
+#sdg-panel :is(.sdg-main-btns, .sdg-model-actions) button:enabled:hover { box-shadow: 0 0 0 1px var(--sdg-action-line) !important; }
+#sdg-panel :is(.sdg-main-btns, .sdg-model-actions) button:enabled:active { box-shadow: inset 0 0 0 1px currentColor !important; }
 .sdg-row { display: flex !important; align-items: center !important; gap: 10px !important; flex-wrap: wrap !important; }
 .sdg-hint { font-size: 11px !important; color: var(--sdg-dim) !important; }
 .sdg-anchor-guide {
@@ -499,12 +504,11 @@
     background: var(--sdg-bg2) !important;
     border: 1px solid var(--sdg-line) !important;
     border-radius: 14px !important;
-    padding: 0 10px !important;
 }
 .sdg-fold-list > .sdg-fold + .sdg-fold { border-top: 1px dashed var(--sdg-line) !important; }
 .sdg-fold > summary {
     display: flex !important; align-items: center !important; justify-content: space-between !important;
-    min-height: 43px !important; padding: 4px 4px !important; gap: 7px !important;
+    min-height: 43px !important; padding: 4px 14px !important; gap: 7px !important;
     font-size: 14px !important; font-weight: 400 !important; color: var(--sdg-fg) !important;
     cursor: pointer !important; list-style: none !important; user-select: none !important;
 }
@@ -514,9 +518,27 @@
     border: solid var(--sdg-dim) !important; border-width: 0 1.3px 1.3px 0 !important;
     transform: rotate(-45deg) !important;
 }
-.sdg-fold > summary:hover, .sdg-fold[open] > summary { color: var(--sdg-accent) !important; }
+.sdg-fold-list > .sdg-fold:first-child > summary { border-radius: 13px 13px 0 0 !important; }
+.sdg-fold-list > .sdg-fold:last-child:not([open]) > summary { border-radius: 0 0 13px 13px !important; }
+.sdg-fold-list > .sdg-fold:nth-child(odd) > summary { background: var(--sdg-fold-tint) !important; }
+.sdg-fold-list > .sdg-fold:nth-child(odd) .sdg-fold-icon { background: var(--sdg-berry-soft) !important; }
+.sdg-fold-list > .sdg-fold[open]:nth-child(odd) > summary {
+    background: var(--sdg-berry-soft) !important;
+    color: var(--sdg-berry-ink) !important;
+}
+.sdg-fold-list > .sdg-fold[open]:nth-child(even) > summary {
+    background: var(--sdg-matcha-soft) !important;
+    color: var(--sdg-matcha-ink) !important;
+}
+.sdg-work > .sdg-fold > summary {
+    background: linear-gradient(95deg, var(--sdg-matcha-soft) 40%, var(--sdg-bg2)) !important;
+    border-radius: 13px !important;
+    color: var(--sdg-matcha-ink) !important;
+}
+.sdg-work > .sdg-fold .sdg-fold-icon { background: var(--sdg-matcha) !important; }
+.sdg-fold > summary:hover { color: var(--sdg-accent) !important; }
 .sdg-fold[open] > summary::after { transform: rotate(45deg) !important; }
-.sdg-fold > .sdg-fold-body { padding: 0 4px 12px !important; }
+.sdg-fold > .sdg-fold-body { padding: 0 14px 12px !important; }
 .sdg-fold #sdg-layers { padding: 0 !important; border: 0 !important; background: none !important; }
 
 /* —— 分层工作区 —— */
@@ -565,7 +587,7 @@
     line-height: 1.45 !important;
 }
 
-/* 两个固定页签共用一条底轨，选中项通过填色与勾号识别。 */
+/* 提取页签用抹茶绿，生图页签与生图按钮共用草莓粉。 */
 .sdg-tabs {
     display: grid !important;
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -573,9 +595,9 @@
     flex: none !important;
 }
 .sdg-tab {
-    --sdg-tab-tint: var(--sdg-gen-fill) !important;
-    --sdg-tab-ink: var(--sdg-rose-ink) !important;
-    --sdg-tab-line: var(--sdg-blush) !important;
+    --sdg-tab-tint: var(--sdg-berry) !important;
+    --sdg-tab-ink: var(--sdg-berry-ink) !important;
+    --sdg-tab-line: var(--sdg-berry-line) !important;
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
@@ -591,9 +613,9 @@
     cursor: pointer !important;
 }
 .sdg-tab[data-tab="ext"] {
-    --sdg-tab-tint: var(--sdg-blue-soft) !important;
-    --sdg-tab-ink: var(--sdg-ok) !important;
-    --sdg-tab-line: var(--sdg-blue) !important;
+    --sdg-tab-tint: var(--sdg-matcha) !important;
+    --sdg-tab-ink: var(--sdg-matcha-ink) !important;
+    --sdg-tab-line: var(--sdg-matcha-line) !important;
 }
 .sdg-tab.on, .sdg-tab:hover {
     background: var(--sdg-tab-tint) !important;
@@ -608,7 +630,7 @@
 }
 #sdg-pane-gen {
     padding: 12px 14px !important;
-    border: 1px solid var(--sdg-line) !important;
+    border: 1px solid var(--sdg-paper-edge) !important;
     border-radius: 14px !important;
     background: var(--sdg-bg2) !important;
 }
@@ -619,16 +641,8 @@
 }
 .sdg-model-actions.sdg-btns button {
     font-weight: 400 !important;
-    background: var(--sdg-rose) !important;
-    color: var(--sdg-rose-ink) !important;
-    border-color: var(--sdg-blush) !important;
+    border-radius: 16px !important;
 }
-#sdg-panel .sdg-model-actions .sdg-fetch-models {
-    background: var(--sdg-blue) !important;
-    color: var(--sdg-blue-ink) !important;
-    border-color: var(--sdg-blue) !important;
-}
-#sdg-panel .sdg-model-actions .sdg-fetch-models:enabled:hover { box-shadow: 0 0 0 1px var(--sdg-blue) !important; }
 .sdg-connections .sdg-field {
     display: grid !important; grid-template-columns: 62px minmax(0, 1fr) !important;
     align-items: center !important; column-gap: 6px !important; min-height: 35px !important;
@@ -840,7 +854,7 @@
 #sdgd-root input[type="checkbox"] {
     --sdg-field-line: rgba(128,128,128,0.6);
     --sdg-field: rgba(128,128,128,0.12);
-    --sdg-accent: #825957;
+    --sdg-accent: #963754;
     --sdg-accent-fg: #fff;
 }
 
@@ -863,13 +877,22 @@
     place-items: center !important;
     box-shadow: 0 1px 3px var(--sdg-key-edge) !important;
 }
+.sdg-siterow .sdg-minibtn:nth-of-type(even) {
+    color: var(--sdg-berry-ink) !important;
+    background: var(--sdg-berry-soft) !important;
+    border-color: var(--sdg-paper-edge) !important;
+}
 #sdg-panel input.sdg-model-input { display: none !important; margin-top: 5px !important; }
 #sdg-panel input.sdg-model-input.on { display: block !important; }
 
 /* 索引卡、印章和控件共用同一组形状。 */
 .sdg-tab-art, .sdg-fold-icon { display: inline-grid !important; place-items: center !important; flex: none !important; }
 .sdg-tab-art .sdg-glyph { width: 25px !important; height: 20px !important; }
-.sdg-fold-icon { width: 28px !important; height: 28px !important; }
+.sdg-fold-icon {
+    width: 28px !important; height: 28px !important;
+    border-radius: 9px !important;
+    background: var(--sdg-matcha-soft) !important;
+}
 .sdg-fold-icon .sdg-glyph { width: 23px !important; height: 23px !important; }
 .sdg-fold-label, .sdg-editor-label, .sdg-layer-name { display: inline-flex !important; align-items: center !important; gap: 8px !important; }
 .sdg-editor-label .sdg-glyph { color: var(--sdg-accent) !important; }
@@ -884,16 +907,16 @@
 .sdg-notepad {
     position: relative !important;
     padding: 16px 12px 10px !important;
-    background: var(--sdg-field) !important;
-    border: 1px solid var(--sdg-line) !important;
+    background: var(--sdg-bg2) !important;
+    border: 1px solid var(--sdg-paper-edge) !important;
     border-radius: 5px 12px 12px 5px !important;
     box-shadow: 0 2px 0 var(--sdg-line) !important;
 }
 .sdg-notepad::before {
     content: "" !important; pointer-events: none !important; position: absolute !important; left: 16px !important; top: -3px !important;
     width: 5px !important; height: 8px !important; border-radius: 3px !important;
-    background: var(--sdg-key-edge) !important;
-    box-shadow: 12px 0 var(--sdg-key-edge), 24px 0 var(--sdg-key-edge) !important;
+    background: var(--sdg-berry-line) !important;
+    box-shadow: 12px 0 var(--sdg-berry-line), 24px 0 var(--sdg-berry-line) !important;
 }
 #sdg-panel .sdg-notepad .sdg-main-btns { flex-wrap: nowrap !important; margin-top: 8px !important; }
 #sdg-editor .sdg-editor-ta { font-family: var(--sdg-font) !important; }
@@ -911,8 +934,8 @@
     border-radius: 8px;
     border: 1px solid var(--sdg-key-edge);
     box-shadow: 0 1px 3px var(--sdg-key-edge);
-    background: linear-gradient(var(--sdg-blue-soft), var(--sdg-blue-soft)), var(--sdg-standalone);
-    color: var(--sdg-blue-ink);
+    background: linear-gradient(var(--sdg-matcha-soft), var(--sdg-matcha-soft)), var(--sdg-standalone);
+    color: var(--sdg-matcha-ink);
     font-size: 14px;
     font-weight: 650;
     cursor: pointer;
@@ -1027,8 +1050,8 @@
     padding: 4px 7px;
     border-radius: 6px;
     border: 1px solid var(--sdg-field-line);
-    background: var(--sdg-rose);
-    color: var(--sdg-rose-ink);
+    background: var(--sdg-berry);
+    color: var(--sdg-berry-ink);
     font: inherit;
     font-size: 12px;
     line-height: 1.2;
@@ -1123,7 +1146,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     justify-content: space-between !important;
     padding: 10px 14px !important;
     background: var(--sdg-standalone) !important;
-    border-bottom: 3px solid var(--sdg-blue) !important;
+    border-bottom: 3px solid var(--sdg-matcha-line) !important;
     font-weight: 600 !important;
     font-size: 15px !important;
     color: var(--sdg-fg) !important;
@@ -1147,7 +1170,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 #sdg-editor .sdg-extract-info summary {
     cursor: pointer !important;
-    color: var(--sdg-blue-ink) !important;
+    color: var(--sdg-matcha-ink) !important;
     padding: 6px 14px !important;
 }
 #sdg-editor .sdg-extract-info div {
@@ -1162,7 +1185,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     margin: 0 !important;
     border: none !important;
     border-radius: 0 !important;
-    background: linear-gradient(90deg, transparent 15px, var(--sdg-blush) 15px 16px, transparent 16px), repeating-linear-gradient(0deg, transparent 0 25px, var(--sdg-rule) 25px 26px) 0 10px / 100% 26px, var(--sdg-field) !important;
+    background: linear-gradient(90deg, transparent 15px, var(--sdg-berry-line) 15px 16px, transparent 16px), repeating-linear-gradient(0deg, transparent 0 25px, var(--sdg-rule) 25px 26px) 0 10px / 100% 26px, var(--sdg-field) !important;
     color: var(--sdg-fg) !important;
     padding: 10px 18px 12px 26px !important;
     font-size: 15px !important;
@@ -1170,7 +1193,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     resize: none !important;
 }
 #sdg-editor .sdg-editor-ta:focus-visible {
-    outline: 1px solid var(--sdg-blue) !important;
+    outline: 1px solid var(--sdg-matcha-line) !important;
     outline-offset: -1px !important;
 }
 #sdg-editor .sdg-editor-foot {
@@ -1199,8 +1222,8 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 }
 #sdg-editor .sdg-editor-btns button:hover { box-shadow: inset 0 0 0 1px currentColor !important; }
 #sdg-editor .sdg-editor-btns .sdg-editor-save {
-    background: var(--sdg-blush) !important;
-    color: var(--sdg-blush-ink) !important;
+    background: var(--sdg-berry) !important;
+    color: var(--sdg-berry-ink) !important;
     font-weight: 600 !important;
 }
 @media (max-width: 720px) {
@@ -1223,27 +1246,15 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     box-sizing: border-box;
     gap: 6px;
     padding: 2px 5px;
-    border: 1px solid #9e837448;
-    border-bottom-color: #9e83745c;
+    border: 1px solid var(--sdg-line);
+    border-bottom-color: var(--sdg-matcha-line);
     border-radius: 10px;
-    background: #fffcf5ec;
-    color: #50413e;
+    background: var(--sdg-standalone);
+    color: var(--sdg-fg);
     font-family: "DrawGen Round", "DrawGen Common", "DrawGen Extended", system-ui, sans-serif;
     text-shadow: none;
     cursor: pointer;
     touch-action: manipulation;
-}
-@media (prefers-color-scheme: dark) {
-    html:not([data-sdg-theme="day"]) #sdgd-root .inline-drawer-header {
-        background: #413c43ed;
-        color: #fff7f1;
-        border-color: #ebd4cb52;
-    }
-}
-html[data-sdg-theme="night"] #sdgd-root .inline-drawer-header {
-    background: #413c43ed;
-    color: #fff7f1;
-    border-color: #ebd4cb52;
 }
 #sdgd-root .inline-drawer-header > b {
     display: flex;
@@ -1339,32 +1350,6 @@ html[data-sdg-theme="night"] #sdgd-root .inline-drawer-header {
     #sdg-panel { width: 96vw !important; left: 2vw !important; top: calc(2vh + 60px) !important; max-height: calc(94vh - 120px) !important; }
     #sdg-layers { grid-template-columns: 1fr !important; }
 
-    /* 手机屏上提高纸面和强调色的不透明度，减少聊天背景透色。 */
-    #sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, #sdgd-root, #sdg-image-preview {
-        --sdg-bg: #37343be8 !important;
-        --sdg-bg2: #655c6078 !important;
-        --sdg-field: #403d446b !important;
-        --sdg-btn: #b7acaa32 !important;
-        --sdg-line: #f3ded338 !important;
-        --sdg-field-line: #ebd4cb65 !important;
-        --sdg-blue: #a4c6d365 !important;
-        --sdg-blue-soft: #93b7c540 !important;
-        --sdg-blush: #d6a5aa69 !important;
-        --sdg-rose: #c89c9f47 !important;
-    }
-    #sdg-panel[data-theme="day"], #sdg-ball[data-theme="day"], #sdg-editor[data-theme="day"],
-    :where(html[data-sdg-theme="day"]) :is(.sdg-slot, #sdgd-root, #sdg-image-preview) {
-        --sdg-bg: #fcf7efeb !important;
-        --sdg-bg2: #fffdf8bb !important;
-        --sdg-field: #fffffc9e !important;
-        --sdg-btn: #f1e9e28c !important;
-        --sdg-line: #aa908346 !important;
-        --sdg-field-line: #9e837462 !important;
-        --sdg-blue: #bed4dfb2 !important;
-        --sdg-blue-soft: #c5dbe692 !important;
-        --sdg-blush: #ebc0bbac !important;
-        --sdg-rose: #efd3cda6 !important;
-    }
 }
 /* 手机楼层图：以用户设置的整组宽度为准，只减一次 3px。
    横向偏移由实际屏幕中心决定，不移动正文，也不脱离楼层滚动。 */

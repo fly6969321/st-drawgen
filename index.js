@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.70
+ *  咕叽画室 · DrawGen v1.8.71
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.70";
+    const VERSION = "1.8.71";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -6298,18 +6298,18 @@
     };
     // 两张页签插画和分区小贴纸共用纸白、可可、豆沙、雾蓝四种画材色。
     const STUDIO_STICKERS = {
-        inkwell: '<path fill="#acc6d5" d="m9 28 11-3 6 3 2 11q0 3-4 4l-12 1q-4 0-4-4Z"/><path fill="#fffaf1" d="m10 26 11-2 1 4-11 2Zm2 8 10-2 1 6-10 2Z"/><path fill="#dfa6a3" d="M22 31C25 19 32 7 49 5c-1 6-3 9-7 12l-5 1 2 1c-4 6-10 9-17 12Z"/><path fill="none" d="M20 36q8-15 22-25m-9 10 1-5"/><path fill="#acc6d5" d="m49 26 1.4 3.6 3.6 1.3-3.6 1.6L49 36l-1.5-3.5-3.4-1.6 3.4-1.3Z"/>',
-        print: '<g transform="rotate(-11 25 25)"><path fill="#dfa6a3" d="M8 12q0-2 2-2h28q2 0 2 2v27q0 2-2 2H10q-2 0-2-2Z"/></g><g transform="rotate(6 33 23)"><path fill="#fffaf1" d="M16 8q0-2 2-2h29q2 0 2 2v29q0 2-2 2H18q-2 0-2-2Z"/><path fill="#acc6d5" d="M20 11h25v19H20Z"/><path fill="#fffaf1" d="m20 27 7-8q2-2 4 1l3 4 3-3q1-1 3 1l5 5v3H20Z"/><circle cx="39" cy="16" r="2.8" fill="#dfa6a3"/><path fill="none" d="M25 34h10"/></g><path fill="#dfa6a3" d="M47 35q3-4 5-1 3 4-4 8-7-5-4-7 1-2 3 0Z"/>',
-        layers: '<path fill="#acc6d5" d="m3 12 9 4 9-5v4l-9 5-9-4Z"/><path fill="#fffaf1" d="m3 9 9-5 9 4-9 6Z"/><path fill="none" d="m8 9 4-2"/>',
-        style: '<path fill="#dfa6a3" d="M20 13c-2 3-5-1-7 2-1 2 2 4-1 5C5 22 1 14 4 9c3-6 12-7 16-1 1 2 1 4 0 5Z"/><circle fill="#fffaf1" cx="8" cy="10" r="1.4"/><circle fill="#acc6d5" cx="12" cy="7.8" r="1.2"/><circle fill="#fffaf1" cx="16" cy="9" r="1"/>',
-        common: '<path fill="#fffaf1" d="m3 12 7-2 4 7-8 3Z"/><path fill="#acc6d5" d="m11 14 7-3 4 7-8 3Z"/><path fill="#dfa6a3" d="m7 5 7-2 3 7-8 2Z"/>',
-        cardbind: '<path fill="#fffaf1" d="m4 6 9-2 3 14-9 2Z"/><path fill="#dfa6a3" d="m10 5 10 2-2 14-10-2Z"/><path fill="#fffaf1" d="M15 11q2-2 3 0 0 2-4 4-3-3-2-5 2-1 3 1Z"/>',
-        site: '<path fill="#fffaf1" d="M5 10h14v10H5Z"/><path fill="#acc6d5" d="m3 9 4-5h10l4 5q0 4-4 2-3 2-5 0-3 2-5 0-4 2-4-2Z"/><path fill="#dfa6a3" d="M8 20v-5h4v5"/>',
-        sys: '<path fill="#acc6d5" d="M4 8q0-4 5-4h7q5 0 5 5v4q0 4-5 4h-5l-5 4 1-5q-3-1-3-4Z"/><path fill="none" d="M8 10h1m3 0h1m3 0h1"/>',
-        rules: '<path fill="#fffaf1" d="M5 5q0-1 2-1h12v16H7q-2 0-2-2Z"/><path fill="#dfa6a3" d="M8 4h3v16H8Z"/><path fill="none" d="M13 9h4m-4 4h3"/>',
-        anchors: '<path fill="#dfa6a3" d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z"/><circle fill="#fffaf1" cx="12" cy="10" r="2.6"/>',
-        template: '<path fill="#fffaf1" d="M5 4h11l4 4v12H5Z"/><path fill="#acc6d5" d="M15 4v5h5M8 12h4v5H8Z"/><path fill="none" d="M15 13h2m-2 3h2"/>',
-        misc: '<path fill="none" d="M4 8h16M4 16h16"/><circle fill="#dfa6a3" cx="9" cy="8" r="3"/><circle fill="#acc6d5" cx="15" cy="16" r="3"/>'
+        inkwell: '<path fill="#b4d38f" d="m9 28 11-3 6 3 2 11q0 3-4 4l-12 1q-4 0-4-4Z"/><path fill="#fffaf1" d="m10 26 11-2 1 4-11 2Zm2 8 10-2 1 6-10 2Z"/><path fill="#f4b4c5" d="M22 31C25 19 32 7 49 5c-1 6-3 9-7 12l-5 1 2 1c-4 6-10 9-17 12Z"/><path fill="none" d="M20 36q8-15 22-25m-9 10 1-5"/><path fill="#b4d38f" d="m49 26 1.4 3.6 3.6 1.3-3.6 1.6L49 36l-1.5-3.5-3.4-1.6 3.4-1.3Z"/>',
+        print: '<g transform="rotate(-11 25 25)"><path fill="#f4b4c5" d="M8 12q0-2 2-2h28q2 0 2 2v27q0 2-2 2H10q-2 0-2-2Z"/></g><g transform="rotate(6 33 23)"><path fill="#fffaf1" d="M16 8q0-2 2-2h29q2 0 2 2v29q0 2-2 2H18q-2 0-2-2Z"/><path fill="#b4d38f" d="M20 11h25v19H20Z"/><path fill="#fffaf1" d="m20 27 7-8q2-2 4 1l3 4 3-3q1-1 3 1l5 5v3H20Z"/><circle cx="39" cy="16" r="2.8" fill="#f4b4c5"/><path fill="none" d="M25 34h10"/></g><path fill="#f4b4c5" d="M47 35q3-4 5-1 3 4-4 8-7-5-4-7 1-2 3 0Z"/>',
+        layers: '<path fill="#b4d38f" d="m3 12 9 4 9-5v4l-9 5-9-4Z"/><path fill="#fffaf1" d="m3 9 9-5 9 4-9 6Z"/><path fill="none" d="m8 9 4-2"/>',
+        style: '<path fill="#f4b4c5" d="M20 13c-2 3-5-1-7 2-1 2 2 4-1 5C5 22 1 14 4 9c3-6 12-7 16-1 1 2 1 4 0 5Z"/><circle fill="#fffaf1" cx="8" cy="10" r="1.4"/><circle fill="#b4d38f" cx="12" cy="7.8" r="1.2"/><circle fill="#fffaf1" cx="16" cy="9" r="1"/>',
+        common: '<path fill="#fffaf1" d="m3 12 7-2 4 7-8 3Z"/><path fill="#b4d38f" d="m11 14 7-3 4 7-8 3Z"/><path fill="#f4b4c5" d="m7 5 7-2 3 7-8 2Z"/>',
+        cardbind: '<path fill="#fffaf1" d="m4 6 9-2 3 14-9 2Z"/><path fill="#f4b4c5" d="m10 5 10 2-2 14-10-2Z"/><path fill="#fffaf1" d="M15 11q2-2 3 0 0 2-4 4-3-3-2-5 2-1 3 1Z"/>',
+        site: '<path fill="#fffaf1" d="M5 10h14v10H5Z"/><path fill="#b4d38f" d="m3 9 4-5h10l4 5q0 4-4 2-3 2-5 0-3 2-5 0-4 2-4-2Z"/><path fill="#f4b4c5" d="M8 20v-5h4v5"/>',
+        sys: '<path fill="#b4d38f" d="M4 8q0-4 5-4h7q5 0 5 5v4q0 4-5 4h-5l-5 4 1-5q-3-1-3-4Z"/><path fill="none" d="M8 10h1m3 0h1m3 0h1"/>',
+        rules: '<path fill="#fffaf1" d="M5 5q0-1 2-1h12v16H7q-2 0-2-2Z"/><path fill="#f4b4c5" d="M8 4h3v16H8Z"/><path fill="none" d="M13 9h4m-4 4h3"/>',
+        anchors: '<path fill="#f4b4c5" d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 0 1 14 0Z"/><circle fill="#fffaf1" cx="12" cy="10" r="2.6"/>',
+        template: '<path fill="#fffaf1" d="M5 4h11l4 4v12H5Z"/><path fill="#b4d38f" d="M15 4v5h5M8 12h4v5H8Z"/><path fill="none" d="M15 13h2m-2 3h2"/>',
+        misc: '<path fill="none" d="M4 8h16M4 16h16"/><circle fill="#f4b4c5" cx="9" cy="8" r="3"/><circle fill="#b4d38f" cx="15" cy="16" r="3"/>'
     };
     function installStudioIcons() {
         if (document.getElementById("sdg-studio-symbols")) return;
@@ -6323,7 +6323,7 @@
         sprite.innerHTML = '<defs>' +
             Object.entries(STUDIO_STICKERS).map(function ([name, shapes]) {
                 const large = name === "inkwell" || name === "print";
-                return '<symbol id="sdg-g-' + name + '" viewBox="' + (large ? '0 0 60 48' : '0 0 24 24') + '"><g stroke="#674b46" stroke-width="' + (large ? '1.65' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">' + shapes + '</g></symbol>';
+                return '<symbol id="sdg-g-' + name + '" viewBox="' + (large ? '0 0 60 48' : '0 0 24 24') + '"><g stroke="#544e3c" stroke-width="' + (large ? '1.65' : '1.35') + '" stroke-linecap="round" stroke-linejoin="round">' + shapes + '</g></symbol>';
             }).join("") +
             Object.entries(STUDIO_PATHS).map(function ([name, path]) {
                 return '<symbol id="sdg-g-' + name + '" viewBox="0 0 24 24"><path d="' + path + '"/></symbol>';
