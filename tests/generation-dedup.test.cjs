@@ -401,3 +401,48 @@ test('提取测试和实际提取都走选定的后端代理', async t => {
     assert.equal(calls[0].body.max_tokens, 5);
     assert.equal(calls[1].body.max_tokens, undefined);
 });
+
+for (const [reason, change] of [
+    ['同文切分支', f => { f.ctx.chat[0].swipe_id = 1; }],
+    ['同一楼号换了消息', f => { f.ctx.chat[0] = message(); }],
+    ['删除楼层', f => { f.ctx.chat.length = 0; }],
+    ['已隐藏', f => { f.ctx.chat[0].is_system = true; }],
+    ['切聊天但宿主复用数组', f => { f.ctx.chatId = 'another'; }],
+    ['关闭自动提取', f => { f.settings.autoExtract = false; }],
+]) {
+    test('自动提取等待期间不改动新目标：' + reason, async t => {
+        const f = fixture(t);
+        f.emit(); change(f); await f.settle();
+        assert.equal(f.extraction().length, 0);
+        assert.equal(f.generation().length, 0);
+    });
+    test('10 秒重试前仍须确认原消息和开关：' + reason, async t => {
+        const f = fixture(t);
+        f.respond(() => f.response('timeout', 503));
+        f.emit(); await f.settle();
+        assert.equal(f.extraction().length, 1);
+        change(f); f.runDelay(10000); await f.settle();
+        assert.equal(f.extraction().length, 1);
+    });
+}
+test('只含生图标签时保留原楼，不把唯一内容剥成空白再发给提取模型', async t => {
+    const f = fixture(t, {autoGenerate:false});
+    const text = 'image###only content###';
+    f.ctx.chat[0].mes = f.ctx.chat[0].swipes[0] = text;
+    f.emit(); await f.settle();
+    assert.equal(f.ctx.chat[0].mes, text);
+    assert.equal(f.extraction().length, 0);
+});
+test('不存在的消息通知不应触发上一楼提取', async t => {
+    const f = fixture(t);
+    f.emit('received', 1); await f.settle();
+    assert.equal(f.extraction().length, 0);
+});
+test('同楼多图中途关自动生图，保留第一张，不再发下一张', async t => {
+    const f = fixture(t,{autoExtract:false});
+    f.ctx.chat[0].mes = 'image###first### image###second###';
+    f.respond(()=>{ f.settings.autoGenerate = false; return f.chatResponse('![](' + DATA + ')'); });
+    f.emit(); await f.settle();
+    assert.equal(f.generation().length,1);
+    assert.ok(f.debug.getImage(f.ctx.chat[0],0));
+});

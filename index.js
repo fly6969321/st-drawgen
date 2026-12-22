@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.75
+ *  咕叽画室 · DrawGen v1.8.76
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.75";
+    const VERSION = "1.8.76";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1377,7 +1377,7 @@
        不受提取锁管；她同时手点另一楼的 🖼 就并发了），单例会被后发者覆盖，
        先发的那个就再也停不掉、钱继续烧。 */
     const genAborts = new Set();
-    let retryTimer = null, autoTimer = null, pendingAutoIdx = -1;
+    let retryTimer = null, autoTimer = null, pendingAutoIdx = -1, pendingAutoTarget = null;
     let layersFresh = false;      // 分层框里的内容是否有效（来自成功分层或用户手改）
     let panelVisible = false;
     const genBusy = {};           // "楼号:槽位" → true，正在生图的槽
@@ -3469,11 +3469,11 @@
     let chatSaveTimer = null, chatSaveWaiters = [], chatSaveRunning = false, chatSaveReady = false;
     function chatSaveTarget(c) {
         return { chat: c.chat, characterId: c.characterId, groupId: c.groupId,
-            id: typeof c.getCurrentChatId === "function" ? c.getCurrentChatId() : undefined };
+            id: typeof c.getCurrentChatId === "function" ? c.getCurrentChatId() : c.chatId };
     }
     function chatSaveTargetMatches(target, c) {
         if (!c || c.chat !== target.chat || c.characterId !== target.characterId || c.groupId !== target.groupId) return false;
-        return target.id === undefined || (typeof c.getCurrentChatId === "function" && c.getCurrentChatId() === target.id);
+        return (typeof c.getCurrentChatId === "function" ? c.getCurrentChatId() : c.chatId) === target.id;
     }
     function drainChatSaves() {
         if (chatSaveRunning || !chatSaveReady) return;
@@ -4170,7 +4170,7 @@
        生成时下载被拦（跨域等），只来得及把站点的外链写进聊天。这种外链通常还有一段有效期，
        这里在后台有限次重试"下载 → 上传"，成功就把聊天里那条**完全相同**的外链原地换成本地路径。
        只在内存里排队（重启即忘）；每步都核对：聊天没切走、引用没被换过；失败绝不改动任何数据。 */
-    const lateSaves = new Set();
+    const pendingLinks = new WeakMap();
     function replaceGalleryRef(msg, slot, fromUrl, toPath) {
         let changed = false;
         const fixRec = function (rec) {
@@ -4191,33 +4191,34 @@
         if (msg && Array.isArray(msg.swipe_info)) msg.swipe_info.forEach(function (info) { if (info) fixExtra(info.extra); });
         return changed;
     }
-    function scheduleLateSave(idx, slot, url) {
-        const key = idx + "|" + slot + "|" + url;
+    function scheduleLateSave(msg, slot, url, owner) {
+        const key = slot + "|" + url;
+        const lateSaves = pendingLinks.get(msg) || new Set();
         if (lateSaves.has(key)) return;
+        const current = () => chatSaveTargetMatches(owner, ctx()) && owner.chat.includes(msg);
+        if (!current()) return;
+        pendingLinks.set(msg, lateSaves);
         lateSaves.add(key);
-        let chatAtStart = null;
-        try { chatAtStart = ctx().chat; } catch (e) { return; }
         const delays = [90000, 10 * 60 * 1000];   /* 90 秒、10 分钟各试一次 */
         const attempt = function (n) {
             if (n >= delays.length) { lateSaves.delete(key); return; }
             setTimeout(function () {
                 (async function () {
                     try {
-                        const c = ctx();
-                        if (!c || c.chat !== chatAtStart) throw new Error("聊天已切换");
-                        const msg = (c.chat || [])[idx];
-                        if (!msg) throw new Error("楼层已不在");
+                        if (!current()) { lateSaves.delete(key); return; }
                         const ctl = createGenController();
                         let dataUrl = "";
                         try { dataUrl = await dataUrlFromUrl(url, ctl.signal); }
                         finally { ctl.dispose(); }
                         if (!String(dataUrl).startsWith("data:image/")) throw new Error("下载结果不是图片");
+                        if (!current()) { lateSaves.delete(key); return; }
                         const saved = String(await persistGenImage(dataUrl));
+                        if (!current()) { lateSaves.delete(key); return; }
                         if (saved.startsWith("data:image/") || /^https?:/i.test(saved)) throw new Error("上传没成功");
                         if (replaceGalleryRef(msg, slot, url, saved)) {
                             syncSwipeExtra(msg);
-                            persistChat("外链补存成本地文件");
-                            try { renderFloorImage(idx); } catch (e) {}
+                            persistChat("外链补存成本地文件", current);
+                            try { renderFloorImage(owner.chat.indexOf(msg)); } catch (e) {}
                             log("外链迟到补存成功:", saved);
                         } else {
                             log("外链补存：聊天里的引用已不在（可能已重画），跳过");
@@ -4243,9 +4244,11 @@
     let linkSweepRunning = false;
     async function sweepExternalLinks() {
         if (linkSweepRunning) return 0;
-        let chat = null;
-        try { chat = ctx().chat; } catch (e) { return 0; }
+        let owner;
+        try { owner = chatSaveTarget(ctx()); } catch (e) { return 0; }
+        const chat = owner.chat;
         if (!chat) return 0;
+        const current = () => chatSaveTargetMatches(owner, ctx());
         const targets = [], seen = new Set();
         chat.forEach(function (msg) {
             const ex = msg && msg.extra;
@@ -4276,13 +4279,18 @@
                 if (linkSweepFailed[t.url] && Date.now() - linkSweepFailed[t.url] < 6 * 3600 * 1000) continue;
                 tried++;
                 try {
-                    if (ctx().chat !== chat) break;   /* 聊天切走就停 */
+                    if (!current()) break;
+                    if (!chat.includes(t.msg)) continue;
                     const ctl = createGenController();
                     let dataUrl = "";
                     try { dataUrl = await dataUrlFromUrl(t.url, ctl.signal, 20000); }
                     finally { ctl.dispose(); }
                     if (!String(dataUrl).startsWith("data:image/")) throw new Error("下载结果不是图片");
+                    if (!current()) break;
+                    if (!chat.includes(t.msg)) continue;
                     const local = String(await persistGenImage(dataUrl));
+                    if (!current()) break;
+                    if (!chat.includes(t.msg)) continue;
                     if (local.startsWith("data:image/") || /^https?:/i.test(local)) throw new Error("上传没成功");
                     if (replaceGalleryRef(t.msg, t.slot, t.url, local)) {
                         syncSwipeExtra(t.msg);
@@ -4295,8 +4303,8 @@
                 }
             }
         } finally { linkSweepRunning = false; }
-        if (changed) {
-            persistChat("旧外链补存成本地文件");
+        if (changed && current()) {
+            persistChat("旧外链补存成本地文件", current);
             try { renderAllImages(); } catch (e) {}
             setStatus("已把 " + saved + " 张还能打开的旧外链补存成本地文件", C_OK);
         }
@@ -6005,7 +6013,7 @@
         const m = String(e && e.message || e || "");
         return m.indexOf("请先配置") >= 0 || m.indexOf("请先选择") >= 0 || m.indexOf("请先填写") >= 0;
     }
-    function scheduleRetry(text, supplement, targetIdx, msg) {
+    function scheduleRetry(text, supplement, target, msg) {
         clearRetry();
         if (!cfg().retryOnce) { toast("提取失败：" + msg, false); return; }
         setStatus("提取失败，10 秒后自动重试一次…", C_ERR);
@@ -6014,13 +6022,12 @@
             try {
                 if (!cfg().enabled) { setStatus("自动重试已取消：插件已关闭", C_DIM); return; }
                 if (processing) { setStatus("自动重试已取消：已有新请求进行中", C_DIM); return; }
-                const target = (ctx().chat || [])[targetIdx];
-                if (target && String(target.mes || "") !== String(text || "")) {
+                if (!cfg().retryOnce || !autoTargetMatches(target)) {
                     setStatus("自动重试已取消：这一层内容已变化", C_DIM);
                     return;
                 }
                 setStatus("正在自动重试提取…", C_OK);
-                runExtract(text, supplement || "", { auto: true, targetIdx: targetIdx, attempt: 1 });
+                runExtract(text, supplement || "", { auto: true, targetIdx: target.idx, attempt: 1 });
             } catch (e) {
                 setStatus("自动重试启动失败：" + e.message, C_ERR);
             }
@@ -6037,11 +6044,17 @@
     }
 
     function floorTarget(idx) {
-        const msg = (ctx().chat || [])[idx];
-        return { idx: idx, msg: msg, swipe: swipeKey(msg), text: String(msg && msg.mes || "") };
+        const c = ctx(), msg = (c.chat || [])[idx];
+        return { owner: chatSaveTarget(c), idx: idx, msg: msg, swipe: swipeKey(msg), text: String(msg && msg.mes || "") };
+    }
+    function autoTargetMatches(target) {
+        return !!(target && target.msg && !target.msg.is_user && !target.msg.is_system &&
+            cfg().enabled && cfg().autoExtract && floorTargetMatches(target));
     }
     function floorTargetMatches(target) {
-        const msg = (ctx().chat || [])[target.idx];
+        const c = ctx();
+        if (!chatSaveTargetMatches(target.owner, c)) return false;
+        const msg = (c.chat || [])[target.idx];
         return msg === target.msg && swipeKey(msg) === target.swipe && String(msg && msg.mes || "") === target.text;
     }
 
@@ -6073,7 +6086,11 @@
         const targetIdx = typeof opts.targetIdx === "number" ? opts.targetIdx : currentIdx;
         const target = floorTarget(targetIdx);
         const attempt = Number(opts.attempt || 0);
-        if (processing || (opts.auto && !cfg().enabled)) return;
+        if (processing || (opts.auto && !autoTargetMatches(target))) return;
+        clearRetry();
+        if (targetIdx === pendingAutoIdx && autoTimer) {
+            clearTimeout(autoTimer); autoTimer = null; pendingAutoIdx = -1; pendingAutoTarget = null;
+        }
         processing = true;
         const runId = ++extractEpoch;
         /* 看门狗：万一请求既不返回也不抛错（中转站吞连接），finally 永不执行，
@@ -6106,6 +6123,10 @@
             const responseInfo = {};
             const raw = await callSubAI(text, supplement || "", layerOpts, responseInfo);
             if (runId !== extractEpoch) return;
+            if (opts.auto && !autoTargetMatches(target)) {
+                setStatus("自动提取已关闭或原回复已变化，已跳过旧结果", C_WARN);
+                return;
+            }
             if (!floorTargetMatches(target)) {
                 setStatus("提取期间回复已切换或修改，已跳过旧结果，请在目标回复重新提取", C_WARN);
                 return;
@@ -6206,8 +6227,8 @@
             const userAbort = !!(e && e.sdgUserAbort);
             const msg = userAbort ? "请求已被打断" : (e && e.message || String(e));
             setStatus("提取失败: " + msg, C_ERR);
-            if (!userAbort && !isConfigError(e) && attempt === 0 && opts.auto) {
-                scheduleRetry(text, supplement || "", targetIdx, msg);
+            if (!userAbort && !isConfigError(e) && attempt === 0 && opts.auto && autoTargetMatches(target)) {
+                scheduleRetry(text, supplement || "", target, msg);
             } else {
                 toast("提取失败：" + msg, false);
             }
@@ -6259,6 +6280,7 @@
         if (Object.keys(genBusy).length) { setStatus("已有图片正在生成，请完成后再操作", C_WARN); return ""; }
         if (q("#sdg-image-preview a[download]")) { setStatus("请先下载或关闭上一张图片预览，再生成下一张", C_WARN); return ""; }
         genBusy[key] = true;
+        const owner = chatSaveTarget(ctx());
         const swipeAtStart = msg ? swipeKey(msg) : null;
         if (msg) renderFloorImage(idx, { domRetry: 2 });
         setStatus("正在生图…", C_OK);
@@ -6271,7 +6293,7 @@
             if (msg) {
                 /* 这楼还在不在？删楼后索引会整体左移，msg 可能已经被移出 chat，
                    往孤儿对象上写再 saveChat 等于白存 */
-                const alive = (ctx().chat || [])[idx] === msg || (ctx().chat || []).indexOf(msg) >= 0;
+                const alive = chatSaveTargetMatches(owner, ctx()) && owner.chat.includes(msg);
                 if (!alive) {
                     openImagePreview(image);
                     setStatus("原聊天已切换或楼层已删除，图片仅在预览中，请先保存", C_WARN);
@@ -6304,7 +6326,7 @@
                 log("只存了外链，没能存成本地文件：", lastImageDownloadError);
                 setStatus("生图完成，但只存了外链（下载被拦，可能过期；稍后会自动重试补存）：" + lastImageDownloadError, C_WARN);
                 toast("这张图只存了外链，可能会过期", null);
-                scheduleLateSave(idx, storageSlot, String(image));
+                scheduleLateSave(msg, storageSlot, String(image), owner);
             } else if (String(image).startsWith("data:image/")) {
                 setStatus("生图完成，但上传失败只存了内嵌数据（聊天文件会变大）", C_WARN);
             } else {
@@ -6319,7 +6341,10 @@
             throw e;
         } finally {
             delete genBusy[key];
-            if (msg) { try { renderFloorImage(idx, { domRetry: 2 }); installMesButtons(); } catch (e) {} }
+            if (msg && chatSaveTargetMatches(owner, ctx())) {
+                const at = owner.chat.indexOf(msg);
+                if (at >= 0) { try { renderFloorImage(at, { domRetry: 2 }); installMesButtons(); } catch (e) {} }
+            }
         }
     }
     async function onGenSlot(idx, slot, force) {
@@ -6441,9 +6466,11 @@
         if (!cfg().enabled) return;
         try {
             const chat = ctx().chat || [];
-            let i = Number(idx);
-            let msg = (Number.isFinite(i) && i >= 0) ? chat[i] : null;
-            if (msg && msg.is_user) return;
+            let i = idx == null ? -1 : Number(idx);
+            let msg = (Number.isInteger(i) && i >= 0) ? chat[i] : null;
+            // A delayed notification for a deleted floor must not charge a different one.
+            if (idx != null && !msg) return;
+            if (msg && (msg.is_user || msg.is_system || !String(msg.mes || "").trim())) return;
             if (!msg) {
                 i = -1;
                 for (let k = chat.length - 1; k >= 0; k--) {
@@ -6460,7 +6487,7 @@
             const tags = findAllTags(msg.mes);
             const stripped = cfg().autoExtract ? stripImageTag(msg.mes) : msg.mes;
             const inputKey = swipeKey(msg) + (cfg().autoExtract ? ":extract" : ":markers");
-            const inputText = String(stripped || "").trim();
+            const inputText = String(stripped || "").trim() || String(msg.mes || "").trim();
             let messages = autoReceivedInputs.get(chat);
             if (!messages) { messages = new WeakMap(); autoReceivedInputs.set(chat, messages); }
             let inputs = messages.get(msg);
@@ -6473,7 +6500,7 @@
                手动操作和显式提取重试不经过此入口，因此仍可正常执行。 */
             inputs.set(inputKey, inputText);
             if (tags.length) {
-                if (cfg().autoExtract && String(stripped).trim() !== String(msg.mes).trim() && !findAllTags(stripped).length) {
+                if (cfg().autoExtract && String(stripped).trim() && String(stripped).trim() !== String(msg.mes).trim() && !findAllTags(stripped).length) {
                     msg.mes = String(stripped);
                     syncSwipe(msg);
                     persistChat("剥掉模型自己写的生图标记");
@@ -6492,7 +6519,7 @@
                         const target = floorTarget(i);
                         const batch = stopEpoch;
                         for (let s = 0; s < tags.length; s++) {
-                            if (batch !== stopEpoch || !cfg().enabled) break;
+                            if (batch !== stopEpoch || !cfg().enabled || !cfg().autoGenerate || msg.is_system || msg.is_user) break;
                             if (!floorTargetMatches(target)) {
                                 setStatus("回复已切换或修改，已停止原回复剩余标记的自动生图", C_WARN);
                                 break;
@@ -6509,6 +6536,7 @@
             if (!cfg().autoExtract) { currentIdx = i; return; }
 
             pendingAutoIdx = i;
+            pendingAutoTarget = floorTarget(i);
             currentIdx = i;
             if (autoTimer) clearTimeout(autoTimer);
             let delay = Number(cfg().autoDelay || 800);
@@ -6520,11 +6548,11 @@
 
     function runPendingAutoExtract() {
         autoTimer = null;
-        if (pendingAutoIdx < 0 || !cfg().enabled || !cfg().autoExtract) { pendingAutoIdx = -1; return; }
+        if (pendingAutoIdx < 0 || !autoTargetMatches(pendingAutoTarget)) { pendingAutoIdx = -1; pendingAutoTarget = null; return; }
         if (processing) { autoTimer = setTimeout(runPendingAutoExtract, 300); return; }
         try {
             const idx = pendingAutoIdx;
-            pendingAutoIdx = -1;
+            pendingAutoIdx = -1; pendingAutoTarget = null;
             const msg = ctx().chat[idx];
             if (!msg || msg.is_user) return;
             currentIdx = idx;
@@ -6615,7 +6643,7 @@
             if (button) button.disabled = false;
             /* 排队的自动提取 / 失败重试也一并取消，不然停了当前请求一会儿又自己跑起来 */
             if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
-            pendingAutoIdx = -1;
+            pendingAutoIdx = -1; pendingAutoTarget = null;
             clearRetry();
             n += extAborts.size;
             extAborts.forEach(function (r) {
@@ -7927,7 +7955,7 @@
                     currentIdx = -1; layersFresh = false;
                     setPreview("");
                     /* 排队的自动提取/重试指向旧聊天的楼层号，换了聊天必须作废 */
-                    pendingAutoIdx = -1;
+                    pendingAutoIdx = -1; pendingAutoTarget = null;
                     if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
                     clearRetry();
                     /* 折叠状态按「楼号:槽位」记，tagsSeen 按楼号记 swipe——跨聊天都会串楼层，
@@ -8001,7 +8029,7 @@
             getProfiles, activeProfile, refreshSiteUI, getPresets, activePreset, refreshPresetUI, getImage, getImageCount, getImageCur, setImage, stepImage, replaceMarkersInDom,
             normalizeGenSize, siteErrorBrief, formatGenError, pickJsonBlock, styleLineRest, styleOptionsHTML, refreshStyleGroupUI, setStyleGroupChoice, styleGroupFilter,
             imgUrlFromChat, imgUrlFromGen, packPlan, packImportText, getCommons, buildStyleCore, fillStyle, styleValueFromParts, styleGroupOf, styleGroups, buildFinalPrompt, styleCommonText, applyCommonPlaceholder, refreshCommonUI, packSixTagText, stylePackBuild, getSystemPrompts, getAnchorUsageGuide, anchorGuidePackBuild,
-            trimSourceText, tagInner, tagRegex, syncSwipeExtra, restoreSwipeExtra, isNoChange, stripImageTag, injectRecord, markerPairs, replaceMarkersAcrossNodes, htmlMarkerRegexes, sdgFileTime, dropExpiredRefs, cleanupOldImages,
+            trimSourceText, tagRegex, syncSwipeExtra, restoreSwipeExtra, injectRecord, replaceMarkersAcrossNodes, htmlMarkerRegexes, sdgFileTime, dropExpiredRefs, cleanupOldImages,
             genImageUnified, isModerationBlock, dropFloorImages, hasAnyImage, dropIfMarkersGone, healRecoveredUrl, healChatRecoveredRefs, applyKeepCutoff, sweepExternalLinks, replaceGalleryRef,
             parseChatResponse, callSubAI, runExtract, onStop, persistChat, generateForFloor, onRegenFloor,
             vertexRequestBody, vertexErrorText, tavernVertex, tavernVertexModels,

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
 const { JSDOM, VirtualConsole } = require('jsdom');
-const source = fs.readFileSync(path.join(__dirname, '..', 'index.js'), 'utf8');
+const source = fs.readFileSync(path.join(__dirname, 'index.js'), 'utf8');
 const BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jNioAAAAASUVORK5CYII=';
 const DATA = 'data:image/png;base64,' + BASE64;
 const SIGNED = 'https://cdn.test/image.png?token=a%2Bb&expires=123&sig=x%2Fy%3D';
@@ -40,7 +40,7 @@ function fixture(t, overrides = {}) {
         const u = String(url);
         const generation = /^https:\/\/images\.test\/v1\/(chat\/completions|images\/generations)$/.test(u);
         if (generation) { const call = { url: u, body: JSON.parse(options.body) }; calls.push(call); return respond(call); }
-        if (u === SIGNED) {
+        if (u === SIGNED || u.startsWith(SIGNED + '&n=')) {
             downloads++;
             if (!downloadOk) throw new TypeError('Failed to fetch');   // 跨域被拦就是这个样子
             return { ok: true, status: 200, blob: async () => new w.Blob([PNG_BYTES], { type: 'image/png' }) };
@@ -186,8 +186,8 @@ test('并发：全局已有生成时其它楼层不再付费，首个完成后�
     assert.equal(f.calls.length, 2);
 });
 
-test('参数类 400：b64_json 被拒就改要 url 重试一次，其余请求不变', async t => {
-    const f = fixture(t, { genEndpoint: 'https://images.test/v1/images/generations' });
+test('开启失败重试时，参数类 400：b64_json 被拒就改要 url 重试一次，其余请求不变', async t => {
+    const f = fixture(t, { genRetryOnce: true, genEndpoint: 'https://images.test/v1/images/generations' });
     f.respond(() => f.calls.length === 1
         ? f.response({ error: { message: 'Unsupported parameter: response_format' } }, 400)
         : f.response({ data: [{ url: SIGNED }] }));
@@ -200,12 +200,12 @@ test('参数类 400：b64_json 被拒就改要 url 重试一次，其余请求�
     assert.deepEqual(first, f.calls[0].body, '只有 response_format 变了，其余请求不变');
 });
 
-test('参数错误反复 400 只重试一次；无关 400 不重试', async t => {
-    const f = fixture(t, { genEndpoint: 'https://images.test/v1/images/generations' });
+test('开启失败重试时，参数错误反复 400 只重试一次；无关 400 不重试', async t => {
+    const f = fixture(t, { genRetryOnce: true, genEndpoint: 'https://images.test/v1/images/generations' });
     f.respond(() => f.response({ error: { message: 'Unsupported response_format' } }, 400));
     await assert.rejects(f.finish(f.debug.genImageUnified('a cat')), /400/);
     assert.equal(f.calls.length, 2, '不循环尝试生图');
-    const g = fixture(t, { genEndpoint: 'https://images.test/v1/images/generations' });
+    const g = fixture(t, { genRetryOnce: true, genEndpoint: 'https://images.test/v1/images/generations' });
     g.respond(() => g.response({ error: { message: 'Invalid size' } }, 400));
     await assert.rejects(g.finish(g.debug.genImageUnified('a cat')), /400/);
     assert.equal(g.calls.length, 1);
@@ -221,8 +221,8 @@ test('网络层失败（Failed to fetch）：不自动补发第二发，报错�
     assert.match(calls[0], /\/chat\/completions$/);
 });
 
-test('站点明确回 404（接口不存在、肯定没扣费）：仍允许唯一一次换 images 兜底', async t => {
-    const f = fixture(t);
+test('开启失败重试时，站点明确回 404 仅允许一次换 images 兜底', async t => {
+    const f = fixture(t, { genRetryOnce: true });
     f.respond(call => /chat\/completions/.test(call.url)
         ? f.response('not found', 404)
         : f.response({ data: [{ url: SIGNED }] }));

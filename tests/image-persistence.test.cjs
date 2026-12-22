@@ -861,3 +861,44 @@ test('测试连接按钮只检查 models；代理配置检查不发生成请求'
     assert.equal(proxy.calls.length, 0);
     assert.equal(proxy.uploads(), 0);
 });
+
+test('延迟补存跟随原消息移动，不能把同楼号、同 URL 的其他消息当成原图', async t => {
+    const f = fixture(t);
+    await f.runAllTimers();  // 先完成插件初始化时独立的 800ms 扫尾。
+    f.setDownload(false);
+    await f.finish(f.debug.generateForFloor(0, '', 0));
+    const other = clone(f.msg);
+    f.ctx.chat.unshift(other);
+    f.setDownload(true);
+    await f.runAllTimers();
+    assert.equal(f.debug.getImage(f.msg, 0), LOCAL);
+    assert.equal(f.debug.getImage(other, 0), SIGNED);
+});
+
+for (const late of [false, true]) test((late ? '延迟补存' : '旧图扫尾') + '上传时切聊天不会提交新聊天或改写旧引用', async t => {
+    const f = fixture(t);
+    await f.runAllTimers();
+    if (late) {
+        f.setDownload(false);
+        await f.finish(f.debug.generateForFloor(0, '', 0));
+        f.setDownload(true);
+    } else {
+        f.debug.setImage(f.msg, 0, SIGNED);
+        f.debug.syncSwipeExtra(f.msg);
+    }
+    const prior = f.saves.length, original = f.w.fetch;
+    f.w.fetch = async (url, options) => {
+        const response = await original(url, options);
+        if (url === '/api/images/upload') {
+            f.ctx.chatId = 'new chat';
+            f.ctx.chat.splice(0, 1, clone(f.msg));
+        }
+        return response;
+    };
+    if (late) await f.runAllTimers();
+    else { await f.finish(f.debug.sweepExternalLinks()); await f.runAllTimers(); }
+    assert.equal(f.uploads(), 1);
+    assert.equal(f.saves.length, prior);
+    assert.equal(f.debug.getImage(f.msg, 0), SIGNED);
+    assert.equal(f.debug.getImage(f.ctx.chat[0], 0), SIGNED);
+});
