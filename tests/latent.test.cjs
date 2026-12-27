@@ -163,10 +163,10 @@ test('代理用原生队列，暂时失败只重查同一任务，取回私有�
     }
 });
 
-test('Latent 地址、Key、长度和种子本地检查失败时不发网络请求', async t => {
+test('Latent 地址、Key、空提示词和种子本地检查失败时不发网络请求', async t => {
     const f = fixture(t);
     f.respond();
-    await assert.rejects(f.debug.genImageUnified('风'.repeat(2001)), /2000/);
+    await assert.rejects(f.debug.genImageUnified('  \n\t '), /提示词不能为空/);
     f.settings.latentSeed = '9007199254740992';
     await assert.rejects(f.debug.genImageUnified('风'), /种子/);
     f.settings.latentSeed = '';
@@ -320,7 +320,7 @@ test('角色卡锚点与规则只到提取模型，直连请求只有绑定画�
     const expected = 'soft light\n' + scene;
     assert.equal(f.calls[2].body.input, expected);
     assert.doesNotMatch(JSON.stringify(f.calls[2].body), /PRIVATE|OLD|<draw>|\{Description\}/);
-    assert.ok(f.el('latent-count').textContent.includes(expected.length + ' / 2000'));
+    assert.ok(f.el('latent-count').textContent.endsWith(expected.length + ' 字符'));
     f.change('gen-site', 'daily');
     assert.equal(f.el('style').value, 'ink');
     assert.equal(f.debug.buildFinalPrompt('rain'), 'ink, rain\n\nCOMMON_PRIVATE');
@@ -387,22 +387,56 @@ test('重画旧楼走原描述，代理请求不带注入模板、锚点、公�
     assert.equal(f.calls[1].body.prompt, 'soft light\nrain');
 });
 
-test('手改描述或画风即时统计合计长度，2000 允许、2001 本地阻止且不截断', async t => {
+test('手改画风或描述只显示合计字数，直连完整提交长提示词', async t => {
     const f = styleFixture(t);
     f.change('gen-site', 'moss');
     f.change('gen-style', 'A{Description}');
     const preview = f.el('preview');
     preview.value = 'x'.repeat(1999);
     preview.dispatchEvent(new f.w.Event('input'));
-    assert.match(f.el('latent-count').textContent, /2000 \/ 2000/);
-    f.respond(online, zip(stored), { path: '/user/images/limit.png' });
-    await f.debug.generateImage(preview.value);
-    assert.equal(f.calls[1].body.input.length, 2000);
+    const count = f.el('latent-count');
+    assert.match(count.textContent, /2000 字符$/);
     f.change('gen-style', 'AB{Description}');
-    assert.match(f.el('latent-count').textContent, /2001 \/ 2000/);
-    await assert.rejects(f.debug.generateImage(preview.value), /2001/);
-    assert.equal(f.calls.length, 3);
-    assert.equal(preview.value.length, 1999);
+    assert.match(count.textContent, /2001 字符$/);
+    for (const length of [2000, 2001, 4000, 4001, 10001]) {
+        preview.value = '风'.repeat(length - 3) + '末';
+        preview.dispatchEvent(new f.w.Event('input'));
+        assert.ok(count.textContent.endsWith(length + ' 字符'));
+        assert.doesNotMatch(count.textContent, /\//);
+        assert.equal(count.style.color, '');
+        f.respond(online, zip(stored), { path: '/user/images/long.png' });
+        const expected = 'AB' + preview.value;
+        await f.debug.generateImage(preview.value);
+        assert.equal(f.calls.at(-2).body.input, expected);
+    }
+});
+
+for (const genProxy of [false, true]) {
+    test('Latent ' + (genProxy ? '代理' : '直连') + '完整提交，超长时显示站点原因且不重发', async t => {
+        const f = styleFixture(t);
+        f.change('gen-site', 'moss');
+        f.settings.genProxy = genProxy;
+        const desc = '海面'.repeat(3000) + '，远处有船';
+        const message = 'Prompt exceeds the site limit.';
+        const status = genProxy ? 422 : 400;
+        const body = genProxy ? { error: 'invalid_prompt', message } : { statusCode: status, message };
+        f.respond(online, Response.json(body, { status }));
+        await assert.rejects(f.debug.generateForFloor(-1, desc), err => err.status === status && err.message.includes(message));
+        const posts = f.calls.filter(r => r.method === 'POST');
+        assert.equal(posts.length, 1);
+        assert.equal(posts[0].body[genProxy ? 'prompt' : 'input'], 'soft light\n' + desc);
+        assert.ok(f.el('status').textContent.includes(message));
+    });
+}
+
+test('Latent 能显示纯文本和排队后的错误，站点没说明时仍提示参数超出范围', async t => {
+    const f = fixture(t, { genProxy: true });
+    f.respond(online, new Response('Prompt too long', { status: 413 }),
+        online, Response.json({}, { status: 422 }),
+        online, { id: 'job', status: 'failed', errorCode: 'validation', errorMessage: 'Prompt rejected by worker' });
+    await assert.rejects(f.debug.genImageUnified('风'), /413.*Prompt too long/);
+    await assert.rejects(f.debug.genImageUnified('风'), /422.*生图参数超出范围/);
+    await assert.rejects(f.debug.genImageUnified('风'), /Prompt rejected by worker/);
 });
 
 test('Latent 同时套用韩系和 moss提取，只将规则发给提取模型，切回原站恢复原规则', async t => {

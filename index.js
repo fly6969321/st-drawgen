@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.76
+ *  咕叽画室 · DrawGen v1.8.77
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,14 +158,13 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.76";
+    const VERSION = "1.8.77";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
     const LATENT_ORIGIN = "https://latent.moe";
     const LATENT_MODEL = "MOSS-Image";
     const LATENT_DEFAULT_STYLE = "韩系";
-    const LATENT_LIMIT = 2000;
     const LATENT_SIZES = { portrait: "928x1536", square: "1024x1024", landscape: "1536x928" };
 
     /* ============================================================
@@ -1407,7 +1406,7 @@
         try {
             const t = window.toastr;
             if (!t) throw new Error("no toastr");
-            if (ok === false) t.error(msg, "", { timeOut: 5000 });
+            if (ok === false) t.error(msg, "", { timeOut: 5000, escapeHtml: true });
             else if (ok === null) t.info(msg, "", { timeOut: 3000 });
             else t.success(msg, "", { timeOut: 3000 });
         } catch (e) { console.log(LOG, msg); }
@@ -3041,8 +3040,8 @@
         const style = latentStyle();
         const n = latentPrompt(style, previewDescription()).length;
         const label = style.id ? style.name + " + 描述" : "未找到「" + LATENT_DEFAULT_STYLE + "」· 仅发描述";
-        el.textContent = "MOSS · " + label + "　" + n + " / " + LATENT_LIMIT;
-        setCss(el, "color", n > LATENT_LIMIT ? C_ERR : style.id ? "" : C_WARN);
+        el.textContent = "MOSS · " + label + "　" + n + " 字符";
+        setCss(el, "color", style.id ? "" : C_WARN);
     }
     function refreshLatentBindingHint() {
         const hint = q("#sdg-latent-style-hint");
@@ -4630,7 +4629,7 @@
     }
     function latentParameters(c, text) {
         const prompt = String(text || "").trim();
-        if (!prompt || prompt.length > LATENT_LIMIT) throw new Error("Latent 提示词含画风共 " + prompt.length + " 字符，请控制在 1–" + LATENT_LIMIT + " 字符");
+        if (!prompt) throw new Error("Latent 提示词不能为空");
         const steps = Number(c.latentSteps || DEFAULTS.latentSteps);
         if (!Number.isInteger(steps) || steps < 4 || steps > 8) throw new Error("Latent 步数请选择 4–8");
         const body = { prompt, resolution: latentResolution(c.grokSize), steps };
@@ -4650,6 +4649,13 @@
     function misplacedLatentKey(c) {
         return /^\s*(?:Bearer\s+)?lat_sk_/i.test(c.genKey || "") && !isLatentSite(c.genEndpoint);
     }
+    // 两种接口都由站点判断提示词长度。优先保留站点给出的具体原因。
+    function latentErrorDetail(data, raw = "") {
+        const detail = [data?.errorMessage, data?.message, data?.error?.message, data?.detail?.[0]?.msg,
+            data?.detail, data?.error, data?.errorCode, data, !data && !/^\s*</.test(raw) && raw]
+            .find(v => typeof v === "string" && v.trim());
+        return detail ? detail.trim().replace(/\s+/g, " ") : "";
+    }
     async function latentRequest(c, path, { signal, body, timeout, media, idempotencyKey } = {}) {
         const headers = { Authorization: "Bearer " + latentKey(c) };
         const options = { method: "GET", headers, signal, credentials: "omit", cache: "no-store" };
@@ -4661,17 +4667,22 @@
         }
         const response = await fetchImageSiteApi(LATENT_ORIGIN + "/api/" + path, options, timeout, c.genProxy);
         if (response.ok && media) return response;
-        const data = safeJson(await response.text(), null);
+        const raw = await response.text();
+        const data = safeJson(raw, null);
         if (!response.ok) {
             const messages = {
                 400: "请检查提示词和参数", 401: "API Key 无效或已撤销", 402: "本周生图额度已用完",
-                403: "请检查设计师账号权限", 409: "账号还有任务在运行，请稍后再试", 422: "生图参数超出范围",
+                403: "请检查设计师账号权限", 409: "账号还有任务在运行，请稍后再试",
+                413: "请求内容过长", 422: "生图参数超出范围",
                 429: "账号有进行中的任务或队列已满", 503: "队列已满，请稍后再试",
                 504: "等待超时，任务可能仍在运行，请到 Latent 查看作品"
             };
-            const reason = data?.error === "quota_exhausted" ? messages[402]
-                : response.status === 404 && c.genProxy && !data ? "请检查酒馆是否开启了 enableCorsProxy"
-                : messages[response.status] || String(data?.message || data?.error || "请求失败").slice(0, 120);
+            let reason = messages[response.status];
+            if (data?.error === "quota_exhausted") reason = messages[402];
+            else if (response.status === 404 && c.genProxy && !data) reason = "请检查酒馆是否开启了 enableCorsProxy";
+            else if (!reason || [400, 413, 422].includes(response.status)) {
+                reason = latentErrorDetail(data, raw) || reason || "请求失败";
+            }
             const error = new Error("Latent " + response.status + "：" + reason);
             error.status = response.status;
             error.retryAfter = Number(response.headers?.get?.("Retry-After")) || 0;
@@ -4761,7 +4772,7 @@
             throw e;
         }
         if (job.status === "cancelled") throw new Error("Latent 已取消生图");
-        if (job.status === "failed") throw new Error("Latent 生图失败：" + (job.errorCode || "任务失败"));
+        if (job.status === "failed") throw new Error("Latent 生图失败：" + (latentErrorDetail(job) || "任务失败"));
         if (job.status !== "succeeded" || !job.artworkId) throw new Error("Latent 未返回作品编号，请到站点查看任务");
         const media = "media/" + encodeURIComponent(job.artworkId) + "?size=original";
         try {
