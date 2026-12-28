@@ -42,10 +42,11 @@ function fixture(t, overrides = {}) {
     w.fetch = async (url, options = {}) => {
         const u = String(url);
         const apiUrl = u.startsWith('/proxy/') ? decodeURIComponent(u.slice('/proxy/'.length)) : u;
-        const generation = /^https:\/\/(?:images\.test|demo\.yeelo\.fun)\/v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl) || u === '/api/backends/chat-completions/generate';
+        const generation = /^https:\/\/(?:images\.test|demo\.yeelo\.fun|mengmaai\.pro)\/v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl) || u === '/api/backends/chat-completions/generate';
         const xiadengGeneration = /^https:\/\/ai01\.teleapi\.top\/(?:draw-api\/)?v1\/(?:chat\/completions|images\/generations)$/.test(apiUrl);
         const taskQuery = /^https:\/\/demo\.yeelo\.fun\/v1\/images\/tasks\/.+$/.test(apiUrl);
-        const modelsQuery = apiUrl === 'https://demo.yeelo.fun/v1/models' || apiUrl === XIADENG_BASE + '/models';
+        const modelsQuery = apiUrl === 'https://demo.yeelo.fun/v1/models' || apiUrl === XIADENG_BASE + '/models'
+            || apiUrl === 'https://mengmaai.pro/v1/models' || u === '/api/backends/chat-completions/status';
         if (generation || xiadengGeneration || taskQuery || modelsQuery) {
             const call = { url: u, apiUrl, method: options.method || 'GET', body: options.body ? JSON.parse(options.body) : undefined, headers: options.headers || {}, signal: options.signal, credentials: options.credentials };
             calls.push(call);
@@ -588,6 +589,84 @@ test('YeeMagine：代理 POST 网络中断即使开启失败重试也不补发�
     assert.equal(f.calls[0].url, '/proxy/' + encodeURIComponent('https://demo.yeelo.fun/v1/images/generations'));
     assert.equal(f.calls[0].method, 'POST');
     assert.equal(f.uploads(), 0);
+});
+
+const MENGMA = 'https://mengmaai.pro/v1';
+const CORS_OFF = 'CORS proxy is disabled. Enable it in config.yaml or use the --corsProxy flag.';
+
+test('猛犸：拉模型、测试与 Images 随站点代理开关，测试不需要预选模型', async t => {
+    for (const [genEndpoint, genProxy] of [[MENGMA, true], [MENGMA, false], [MENGMA + '/images/generations/', true], ['https://mengmaai.pro', true]]) {
+        const f = fixture(t, { genEndpoint, genProxy, genModel: '', genChannel: 'images', genResponseFormat: 'url' });
+        f.ctx.getRequestHeaders = () => ({ 'X-CSRF-Token': 'csrf', Authorization: 'Bearer tavern-only' });
+        f.respond(call => call.method === 'GET' ? f.response({ data: [{ id: 'image-A' }, { id: 'image-B' }] }) : f.response({ data: [{ url: SIGNED }] }));
+        await f.debug.testGenConnection();
+        assert.match(f.w.document.querySelector('#sdg-status').textContent, /模型列表.*成功|连接成功/);
+        assert.equal(f.settings.genModel, '');
+        await f.debug.fetchModels('gen');
+        assert.deepEqual(clone(f.debug.activeProfile('gen').models), ['image-A', 'image-B']);
+        assert.equal(f.settings.genModel, 'image-A');
+        const result = await f.finish(f.debug.genImageUnified('sunset'));
+        assert.equal(result.image, DATA);
+        assert.deepEqual(f.calls.map(c => c.method), ['GET', 'GET', 'POST']);
+        for (const call of f.calls) {
+            const url = MENGMA + (call.method === 'GET' ? '/models' : '/images/generations');
+            assert.equal(call.url, genProxy ? '/proxy/' + encodeURIComponent(url) : url);
+            assert.equal(call.headers.Authorization, 'Bearer test-only');
+            assert.equal(call.headers['X-CSRF-Token'], genProxy ? 'csrf' : undefined);
+            assert.equal(call.credentials, genProxy ? 'same-origin' : undefined);
+        }
+        assert.equal(f.calls[2].body.response_format, 'url');
+        assert.equal(f.calls[2].body.model, 'image-A');
+        assert.equal(f.calls[2].body.async, undefined);
+    }
+});
+
+test('猛犸：酒馆关闭跨域代理时仅模型查询可走内置 status，图片不改通道重发', async t => {
+    const f = fixture(t, { genEndpoint: MENGMA, genProxy: true, genModel: '', genChannel: 'images', genRetryOnce: true });
+    f.respond(call => call.url === '/api/backends/chat-completions/status'
+        ? f.response({ data: [{ id: 'image-X' }] }) : f.response(CORS_OFF, 404));
+    await f.debug.fetchModels('gen');
+    assert.equal(f.settings.genModel, 'image-X');
+    assert.match(f.w.document.querySelector('#sdg-status').textContent, /enableCorsProxy/);
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(f.calls[1].body, {
+        chat_completion_source: 'custom', custom_url: MENGMA, custom_include_headers: 'Authorization: "Bearer test-only"',
+    });
+    await assert.rejects(f.debug.genImageUnified('sunset'), /enableCorsProxy/);
+    assert.equal(f.calls.length, 3);
+    assert.equal(f.calls[2].url, '/proxy/' + encodeURIComponent(MENGMA + '/images/generations'));
+});
+
+test('猛犸：网络异常、鉴权失败、站点返回网页或空列表均不误报成功', async t => {
+    for (const [genProxy, body, status, expected] of [
+        [false, null, 0, /直连.*代理/],
+        [true, { error: { message: 'Unauthorized test-only' } }, 401, /401/],
+        [true, '<html>Log in</html>', 200, /JSON|网页/],
+        [true, { data: [] }, 200, /模型列表|可用模型/],
+    ]) {
+        const f = fixture(t, { genEndpoint: MENGMA, genProxy, genModel: '' });
+        f.respond(() => {
+            if (!status) throw new TypeError('Failed to fetch');
+            return f.response(body, status);
+        });
+        await f.debug.testGenConnection();
+        await f.debug.fetchModels('gen');
+        const msg = f.w.document.querySelector('#sdg-status').textContent;
+        assert.match(msg, expected);
+        assert.doesNotMatch(msg, /成功|test-only|<html>/);
+        assert.equal(f.settings.genModel, '');
+        assert.deepEqual(f.calls.map(c => c.method), ['GET', 'GET']);
+    }
+});
+
+test('猛犸：不借用酒馆密钥，指定 chat 模式继续用原通道', async t => {
+    const empty = fixture(t, { genEndpoint: MENGMA, genProxy: true, genKey: '' });
+    await empty.debug.fetchModels('gen');
+    assert.match(empty.w.document.querySelector('#sdg-status').textContent, /Key/);
+    assert.equal(empty.calls.length, 0);
+    const chat = fixture(t, { genEndpoint: MENGMA, genProxy: true, genChannel: 'chat' });
+    await chat.finish(chat.debug.genImageUnified('sunset'));
+    assert.deepEqual(chat.calls.map(c => c.url), ['/api/backends/chat-completions/generate']);
 });
 
 test('YeeMagine：拉取模型和连接检查也走选定代理，未选模型时能先拉列表', async t => {

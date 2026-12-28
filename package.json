@@ -1,6 +1,6 @@
 {
   "name": "st-drawgen",
-  "version": "1.8.85",
+  "version": "1.8.86",
   "private": true,
   "description": "DrawGen extension regression tests",
   "scripts": {

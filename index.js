@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.85
+ *  咕叽画室 · DrawGen v1.8.86
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.85";
+    const VERSION = "1.8.86";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -4713,7 +4713,7 @@
        ⑥ 失败重试开关（genRetryOnce，默认关）：关着时任何失败都只发这一发请求；
           打开后失败最多自动追加一发的预算（换通道兜底 / b64→url 两种重发共享），
           网络层错误与超时永远不补发（可能已扣费）。
-       酒馆后端代理（genProxy）的通用通道走 chat，YeeMagine 和虾蹬的 Images 请求通过 /proxy/。 */
+       酒馆后端代理（genProxy）的通用通道走 chat，YeeMagine 异步、虾蹬和猛犸的 Images 请求通过 /proxy/。 */
     function normalizeGenSize(v, xiadeng) {
         const size = String(v == null ? "" : v).trim().replace(/×/g, "x") || "1024x1024";
         if (!xiadeng) return size;
@@ -4851,8 +4851,18 @@
     function isYeeMagineAsync(base, model) {
         return String(model || "").trim() === "gpt-image-2.6" && isYeeMagineSite(base);
     }
-    function yeeMagineApiBase(base) {
+    function imageApiBase(base) {
         return normalizeApiBase(String(base || "").trim().replace(/\/+$/, "").replace(/\/images\/generations$/, ""));
+    }
+    function isMengMaSite(base) {
+        try {
+            const u = new URL(String(base || "").trim().replace(/\/+$/, ""));
+            return u.origin === "https://mengmaai.pro" && !u.search && !u.hash && !u.username && !u.password
+                && /^\/(?:v1(?:\/(?:models|images\/generations|chat\/completions))?)?$/.test(u.pathname);
+        } catch (e) { return false; }
+    }
+    function disabledCorsProxy(status, text) {
+        return status === 404 && /CORS proxy is disabled|enableCorsProxy|--corsProxy/i.test(text);
     }
     function isXiadengSite(base) {
         try {
@@ -5245,9 +5255,11 @@
         const channel = String(c.genChannel || "auto");   /* auto | chat | images */
         const retryOnce = !!c.genRetryOnce;               /* 失败重试开关（默认关） */
         const yeeAsync = isYeeMagineAsync(base, c.genModel);
+        const mengma = isMengMaSite(base);
+        if (mengma && !String(c.genKey || "").trim()) throw new Error("请先填写猛犸 API Key");
         const imagesOnly = channel === "images" || /\/images\/generations$/.test(base) || yeeAsync || xiadeng;
         base = base.replace(/\/(images\/generations|chat\/completions)$/, "");
-        if (yeeAsync) base = yeeMagineApiBase(base);
+        if (yeeAsync || mengma) base = imageApiBase(base);
         const size = normalizeGenSize(c.grokSize, xiadeng);
         const quality = String(c.genQuality || "").trim();       /* GPT 2.5 low~max；Grok low/medium/auto；留空不发送 */
         log("生图请求：", base.replace(/^https?:\/\//, ""), "model=" + c.genModel, "size=" + size, "q=" + (quality || "-"));
@@ -5363,7 +5375,7 @@
                 }
                 return JSON.stringify(body);
             };
-            const sendImages = yeeAsync || xiadeng
+            const sendImages = yeeAsync || xiadeng || mengma
                 ? function (url, options) { return fetchImageSiteApi(url, options, 0, c.genProxy); }
                 : fetch;
             let resp2 = await sendImages(base + "/images/generations", {
@@ -5372,6 +5384,9 @@
             });
             let why2 = "";
             if (!resp2.ok) why2 = await resp2.text();
+            if (mengma && c.genProxy && disabledCorsProxy(resp2.status, why2)) {
+                throw new Error("酒馆未启用跨域代理（enableCorsProxy），无法代理猛犸生图");
+            }
             /* 默认先要图片数据：拿到数据就能直接上传存本地，不用下载、不受跨域影响；
                站点只收 url 时可在站点配置里直接选。明确 400 拒绝格式且「失败重试」开着，
                才换另一种格式重试；200 后绝不补发。 */
@@ -8433,6 +8448,51 @@
         sel.innerHTML = html;
         if (cur) sel.value = cur;
     }
+    async function requestModelList(kind, endpoint, key, useProxy, timeoutMs) {
+        const mengma = kind === "gen" && isMengMaSite(endpoint);
+        const imageSite = mengma || (kind === "gen" && isYeeMagineSite(endpoint));
+        if (mengma && !String(key || "").trim()) throw new Error("请先填写猛犸 API Key");
+        const url = (imageSite ? imageApiBase(endpoint) : normalizeApiBase(endpoint)) + "/models";
+        const headers = {};
+        if (key) headers.Authorization = "Bearer " + key;
+        let res, raw, statusOnly = false;
+        try {
+            const send = imageSite ? fetchImageSiteApi : fetchWithTimeout;
+            res = await send(url, { method: "GET", headers }, timeoutMs, useProxy);
+            raw = await res.text();
+            /* 酒馆明确关闭 /proxy/ 时，只用内置的模型查询接口。图片请求绝不自动改道或重发。 */
+            if (mengma && useProxy && disabledCorsProxy(res.status, raw)) {
+                statusOnly = true;
+                res = await fetchWithTimeout("/api/backends/chat-completions/status", {
+                    method: "POST", headers: ctx().getRequestHeaders(), cache: "no-store",
+                    body: JSON.stringify({
+                        chat_completion_source: "custom", custom_url: imageApiBase(endpoint),
+                        custom_include_headers: "Authorization: " + JSON.stringify(headers.Authorization)
+                    })
+                }, timeoutMs);
+                raw = await res.text();
+            }
+        } catch (e) {
+            if (mengma && /Failed to fetch|NetworkError|Load failed/i.test(e.message)) {
+                throw new Error(useProxy ? "无法连接酒馆后端，请检查酒馆网络" : "猛犸直连失败，请检查网络或开启「走酒馆后端代理」");
+            }
+            throw e;
+        }
+        if (!res.ok) {
+            if (mengma) {
+                const reason = res.status === 401 ? "请检查猛犸 API Key" : res.status === 403 ? "访问被拒绝" : "模型接口请求失败";
+                throw new Error((statusOnly ? "酒馆 " : "") + "HTTP " + res.status + "：" + reason);
+            }
+            throw new Error("HTTP " + res.status + "：" + raw.slice(0, 180));
+        }
+        const data = safeJson(raw, null);
+        if (!data) throw new Error("返回不是 JSON");
+        if (statusOnly && data.error) throw new Error("酒馆查询猛犸失败，请检查 Key 或酒馆到站点的连接");
+        const models = extractModelsFromResponse(data);
+        if (!models.length) throw new Error("没有识别到模型列表");
+        return { models, statusOnly };
+    }
+    const MENGMA_PROXY_NOTICE = "酒馆未启用 enableCorsProxy，无法代理生图";
     async function fetchModels(kind) {
         const c = cfg();
         if (kind === "ext" && isVertexExt()) {
@@ -8474,18 +8534,7 @@
         const site = activeProfile(kind);
         setStatus("正在拉取模型…", C_OK);
         try {
-            const yeeSite = kind === "gen" && isYeeMagineSite(endpoint);
-            const url = (yeeSite ? yeeMagineApiBase(endpoint) : normalizeApiBase(endpoint)) + "/models";
-            const headers = {};
-            if (key) headers["Authorization"] = "Bearer " + key;
-            const sendModels = yeeSite ? fetchImageSiteApi : fetchWithTimeout;
-            const res = await sendModels(url, { method: "GET", headers }, Number(c.requestTimeout || 0) * 1000);
-            const raw = await res.text();
-            if (!res.ok) throw new Error("HTTP " + res.status + "：" + raw.slice(0, 180));
-            const data = safeJson(raw, null);
-            if (!data) throw new Error("返回不是 JSON");
-            const models = extractModelsFromResponse(data);
-            if (!models.length) throw new Error("没有识别到模型列表");
+            const { models, statusOnly } = await requestModelList(kind, endpoint, key, c.genProxy, Number(c.requestTimeout || 0) * 1000);
             const profiles = getProfiles(kind);
             const origin = profiles.find(p => p.id === site.id);
             if (!origin || origin.endpoint !== site.endpoint || origin.key !== site.key) return;
@@ -8496,7 +8545,7 @@
             saveProfiles(kind, profiles);
             if (!selected) return;
             refreshSiteUI(kind);
-            setStatus("已加载 " + models.length + " 个模型，下拉里选", C_OK);
+            setStatus("已加载 " + models.length + " 个模型" + (statusOnly ? "；" + MENGMA_PROXY_NOTICE : "，下拉里选"), statusOnly ? C_WARN : C_OK);
         } catch (e) {
             if (activeProfile(kind).id !== site.id || modelField(kind) !== "model") return;
             setStatus("拉取模型失败：" + e.message, C_ERR);
@@ -8576,6 +8625,13 @@
                 return;
             }
             if (misplacedLatentKey(c)) throw new Error("Latent Key 仅可用于 " + LATENT_ORIGIN);
+            if (isMengMaSite(c.genEndpoint)) {
+                setStatus("正在查询猛犸模型列表…", C_DIM);
+                const { statusOnly } = await requestModelList("gen", c.genEndpoint, c.genKey, c.genProxy, 30000);
+                if (c.genProfileId !== cfg().genProfileId) return;
+                setStatus("模型列表查询成功" + (statusOnly ? "；" + MENGMA_PROXY_NOTICE : "（未生成图片）"), statusOnly ? C_WARN : C_OK);
+                return;
+            }
             const xiadeng = isXiadengSite(c.genEndpoint);
             requireGenModel(c.genModel, xiadeng);
             if (xiadeng) {
@@ -8590,7 +8646,7 @@
                 return;
             }
             setStatus("正在检查生图站点连通性（不会生成图片，不扣费）…", C_OK);
-            const base = yeeSite ? yeeMagineApiBase(c.genEndpoint) : String(c.genEndpoint || "").trim().replace(/\/+$/, "").replace(/\/(images\/generations|chat\/completions)$/, "");
+            const base = yeeSite ? imageApiBase(c.genEndpoint) : String(c.genEndpoint || "").trim().replace(/\/+$/, "").replace(/\/(images\/generations|chat\/completions)$/, "");
             const headers = { "Accept": "*/*" };
             if (c.genKey) headers["Authorization"] = "Bearer " + c.genKey;
             /* 普通站只检查能否拿到 HTTP 应答；公益站同时报告代理/鉴权错误。
