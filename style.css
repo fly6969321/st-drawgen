@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.83 */
+/* 咕叽画室 · DrawGen v1.8.84 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -687,7 +687,8 @@
 /* align-items:end → 格子里的输入框一律贴底对齐，标签换几行都不会把输入框顶歪 */
 .sdg-grid2 { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; align-items: end !important; }
 #sdg-latent-params { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) !important; }
-#sdg-scene-hint, #sdg-scene-preview, #sdg-inline-hint, #sdg-inline-preview-hint, #sdg-latent-hint, #sdg-latent-style-hint, #sdg-latent-count { margin-top: 6px !important; line-height: 1.5 !important; overflow-wrap: anywhere !important; }
+#sdg-scene-hint, #sdg-scene-preview, #sdg-keep-hint, #sdg-inline-preview-hint, #sdg-latent-hint, #sdg-latent-style-hint, #sdg-latent-count { margin-top: 6px !important; line-height: 1.5 !important; overflow-wrap: anywhere !important; }
+#sdg-keep-hint { padding-bottom: 8px !important; border-bottom: 1px solid var(--sdg-line) !important; }
 #sdg-latent-count { text-align: right !important; font-variant-numeric: tabular-nums !important; }
 #sdg-panel #sdg-layered:disabled { opacity: 0.5 !important; cursor: default !important; }
 #sdg-panel #sdg-gen-model-sel:disabled { background-image: none !important; opacity: 1 !important; }
@@ -736,7 +737,7 @@
 }
 #sdg-panel label.sdg-chk input { margin: 0 !important; }
 
-/* 自动化与插件选项使用小拨钮，分层锁仍为方形勾选框。 */
+/* 自动化与请求选项使用小拨钮，分层锁仍为方形勾选框。 */
 #sdg-panel .sdg-pane > label.sdg-chk input[type="checkbox"] {
     width: 28px !important; min-width: 28px !important; max-width: 28px !important;
     height: 16px !important; min-height: 16px !important;

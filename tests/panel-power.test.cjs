@@ -1,7 +1,7 @@
 /*
- * 顶栏开关回归（v1.8.21）
+ * 顶栏开关回归
  *  · 顶栏右侧：插件圆形滑块 · 小鸡悬浮球按钮（隐藏时有斜线）· 日夜图标 · ✕ 关闭
- *  · 点击切换、立即落盘；与面板里的勾选框（#sdg-enabled / #sdg-show-ball）互相同步
+ *  · 点击切换、保存状态，生图页不重复放置总开关和悬浮球开关
  */
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -79,7 +79,7 @@ test('顶栏悬浮球按钮（小鸡）：点一下隐藏并变暗，再点恢�
     assert.ok(!btn.classList.contains('sdg-ball-off'), '图标恢复');
 });
 
-test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名', t => {
+test('插件列表、面板、抽屉和悬浮球显示同一画室名', t => {
     const { w } = fixture(t);
     const d = w.document;
     const name = require('../manifest.json').display_name;
@@ -90,7 +90,7 @@ test('插件列表、面板、抽屉、悬浮球和开关显示同一画室名',
         ['sdg-power', 'sdg-ball-toggle', 'sdg-theme', 'sdg-panel-close']);
     assert.ok(d.querySelector('.sdgd-brand').textContent.startsWith(name));
     assert.equal(d.querySelector('#sdg-ball').title, name);
-    assert.equal(d.querySelector('#sdg-enabled').closest('label').textContent, '启用' + name);
+    assert.equal(d.querySelector('#sdg-enabled, #sdg-show-ball'), null);
 });
 
 test('生图连接区四行使用短标签和图标，提取站点保留原标签', t => {
@@ -124,25 +124,41 @@ test('画室图标可解析，日夜主题同时传给楼层工具、抽屉和�
     assert.equal(iconOf('#sdg-theme'), '#sdg-g-sun', '夜版显示太阳，点击切换日版');
 });
 
-test('顶栏开关与面板勾选框双向同步（两处都保留）', t => {
-    const f = fixture(t, { enabled: true, showBall: true });
-    const d = f.w.document;
-    const tp = d.querySelector('#sdg-power');
-    const te = d.querySelector('#sdg-enabled');
-    const tb = d.querySelector('#sdg-ball-toggle');
-    const ts = d.querySelector('#sdg-show-ball');
-    assert.ok(te && ts, '面板里的勾选框保留');
+test('生图页先排自动化开关，再排插图位置和判断规则，最后是两列数字输入框', t => {
+    const pane = fixture(t).w.document.querySelector('#sdg-pane-gen');
+    const switches = Array.from(pane.querySelectorAll('label.sdg-chk input'), input => input.id);
+    assert.deepEqual(switches, [
+        'sdg-auto-latent', 'sdg-nsfw-judge', 'sdg-auto-extract', 'sdg-auto-inject',
+        'sdg-auto-generate', 'sdg-hide-tag', 'sdg-show-img', 'sdg-gen-retry', 'sdg-gen-proxy',
+    ]);
+    const position = pane.querySelector('#sdg-inject-mode').closest('.sdg-field');
+    const rules = pane.querySelector('#sdg-scene-rule-box');
+    assert.ok(pane.querySelector('#sdg-show-img').compareDocumentPosition(position) & 4);
+    assert.equal(position.nextElementSibling, rules);
+    assert.equal(rules.nextElementSibling, pane.querySelector('#sdg-delay').closest('.sdg-grid2'));
+    assert.equal(pane.querySelector('#sdg-gen-default-fields .sdg-hint, #sdg-inline-hint'), null);
+    assert.deepEqual(Array.from(pane.querySelectorAll('#sdg-gen-default-fields label'), label => label.textContent),
+        ['尺寸', '画质', '生成通道', '返回格式']);
+    assert.doesNotMatch(pane.textContent, /随站点档案保存|主模型随正文判断|生图超时或点|显示悬浮球|启用咕叽画室/);
+});
 
-    tp.click();
-    assert.equal(te.checked, false, '顶栏关掉插件，面板勾选框跟着取消');
-    te.click();
-    assert.equal(tp.checked, true, '面板勾上插件，顶栏滑块跟着点亮');
-
-    tb.click();
-    assert.equal(ts.checked, false, '顶栏隐藏悬浮球，面板勾选框跟着取消');
-    assert.ok(tb.classList.contains('sdg-ball-off'));
-    ts.click();
-    assert.ok(!tb.classList.contains('sdg-ball-off'), '面板勾回来，顶栏按钮跟着恢复');
+test('顶栏控制插件和悬浮球，切换页签后仍能独立开关', t => {
+    const { w, settings } = fixture(t, { enabled: true, showBall: true });
+    const d = w.document;
+    const power = d.querySelector('#sdg-power');
+    const ball = d.querySelector('#sdg-ball-toggle');
+    d.querySelector('[data-tab="gen"]').click();
+    ball.click();
+    assert.equal(ball.getAttribute('aria-pressed'), 'false');
+    assert.equal(settings.enabled, true);
+    power.click();
+    d.querySelector('[data-tab="ext"]').click();
+    assert.equal(power.checked, false);
+    ball.click();
+    assert.equal(ball.getAttribute('aria-pressed'), 'true');
+    assert.equal(settings.enabled, false);
+    power.click();
+    assert.equal(settings.enabled && settings.showBall, true);
 });
 
 test('重新加载后顶栏反映已保存的状态', t => {

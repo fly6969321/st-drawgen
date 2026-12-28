@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.83
+ *  咕叽画室 · DrawGen v1.8.84
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.83";
+    const VERSION = "1.8.84";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -3083,7 +3083,7 @@
         const style = latentStyle(), rules = latentRules();
         const styleLabel = style.id ? "画风「" + style.name + "」" : "未找到「" + LATENT_DEFAULT_STYLE + "」· 仅发描述";
         const ruleLabel = rules ? "规则「" + rules.name + "」" : "沿用常规提取规则";
-        hint.textContent = styleLabel + " · " + ruleLabel + (inlineMode() ? " · 正文穿插" : " · 整段提取") + " · 不挂公共块";
+        hint.textContent = styleLabel + " · " + ruleLabel;
     }
 
     /* ============================================================
@@ -7516,18 +7516,16 @@
         save("theme", cfg().theme === "day" ? "night" : "day");
         applyTheme();
     }
-    /* 顶栏开关与面板勾选框互相同步：两处都能开关，任一处切换后状态一致 */
+    /* 顶栏总开关与悬浮球按钮 */
     function syncToggles() {
         const on = !!cfg().enabled, ball = cfg().showBall !== false;
         const tp = q("#sdg-power"); if (tp) tp.checked = on;
-        const te = q("#sdg-enabled"); if (te) te.checked = on;
         const tb = q("#sdg-ball-toggle");
         if (tb) {
             tb.classList.toggle("sdg-ball-off", !ball);
             tb.setAttribute("aria-pressed", String(ball));
             tb.title = ball ? "悬浮球：显示中（点击隐藏）" : "悬浮球：已隐藏（点击显示）";
         }
-        const ts = q("#sdg-show-ball"); if (ts) ts.checked = ball;
     }
 
     /* ============================================================
@@ -7806,62 +7804,57 @@
                             field("种子", '<input id="sdg-latent-seed" type="text" inputmode="numeric" aria-label="种子" placeholder="留空随机">') +
                         '</div>' +
                         '<div class="sdg-hint" id="sdg-latent-style-hint"></div>' +
-                        '<div class="sdg-hint" id="sdg-latent-hint"></div>' +
+                        '<div class="sdg-hint" id="sdg-latent-hint">直连时停止等待，站点仍可能继续生图。</div>' +
                     '</div>' +
                     '<div id="sdg-gen-default-fields">' +
                     field("尺寸", textInput("sdg-grok-size", "grokSize", "1024x1024")) +
-                    field("画质 quality", '<select id="sdg-gen-quality">' +
-                        '<option value=""' + (!cfg().genQuality ? " selected" : "") + '>（不发送，站点默认）</option>' +
+                    field("画质", '<select id="sdg-gen-quality" aria-label="画质" title="quality">' +
+                        '<option value=""' + (!cfg().genQuality ? " selected" : "") + '>站点默认</option>' +
                         '<option value="low"' + (cfg().genQuality === "low" ? " selected" : "") + '>low</option>' +
                         '<option value="medium"' + (cfg().genQuality === "medium" ? " selected" : "") + '>medium</option>' +
                         '<option value="high"' + (cfg().genQuality === "high" ? " selected" : "") + '>high</option>' +
                         '<option value="xhigh"' + (cfg().genQuality === "xhigh" ? " selected" : "") + '>xhigh</option>' +
                         '<option value="max"' + (cfg().genQuality === "max" ? " selected" : "") + '>max</option>' +
                         '<option value="auto"' + (cfg().genQuality === "auto" ? " selected" : "") + '>auto（Grok）</option>' +
-                    '</select><div class="sdg-hint">GPT 2.5 系：low/medium/high/xhigh/max；Grok：low/medium/auto；随站点档案保存</div>') +
+                    '</select>') +
                     field("生成通道", '<select id="sdg-gen-channel">' +
                         '<option value="auto"' + (genCh === "auto" ? " selected" : "") + '>默认（先 chat，失败退 images）</option>' +
                         '<option value="chat"' + (genCh === "chat" ? " selected" : "") + '>只用 chat/completions</option>' +
                         '<option value="images"' + (genCh === "images" ? " selected" : "") + '>只用 images/generations</option>' +
                     '</select>') +
-                    field("返回格式 response_format", '<select id="sdg-gen-response-format">' +
+                    field("返回格式", '<select id="sdg-gen-response-format" aria-label="返回格式" title="response_format">' +
                         '<option value="b64_json"' + (cfg().genResponseFormat !== "url" ? " selected" : "") + '>b64_json（图片数据）</option>' +
                         '<option value="url"' + (cfg().genResponseFormat === "url" ? " selected" : "") + '>url（图片链接）</option>' +
-                    '</select><div class="sdg-hint">用于 images/generations；站点只支持 url 时请选择 url，随站点档案保存</div>') +
+                    '</select>') +
                     '</div>' +
 
                     '<h5>' + glyph("misc") + '自动化</h5>' +
-                    field("插图位置", '<select id="sdg-inject-mode" aria-label="插图位置">' +
-                        '<option value="bottom">楼层底部</option>' +
-                        '<option value="inline"' + (inlineMode() ? " selected" : "") + '>正文穿插</option></select>') +
-                    '<div class="sdg-hint" id="sdg-inline-hint"' + (inlineMode() ? "" : ' style="display:none !important"') + '>每轮 2–4 张，沿用下方自动化开关。暂停分层提取。</div>' +
                     chk("sdg-auto-latent", "autoLatentSite", "自动切换 Latent") +
-                    '<select id="sdg-scene-site" aria-label="自动切换的 Latent 站点" style="display:none !important"></select>' +
                     chk("sdg-nsfw-judge", "sceneJudgeOn", "NSFW 判断") +
-                    '<div class="sdg-hint" id="sdg-scene-hint" style="display:none !important"></div>' +
-                    '<details class="sdg-anchor-guide" id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
-                        expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 10, "留空使用默认规则")) +
-                        '<div class="sdg-hint">仅限明确成年的角色。自定义规则未写标记时，画室会自动补上格式。</div>' +
-                        '<div class="sdg-btns"><button type="button" id="sdg-scene-reset">' + glyph("reroll") + '恢复默认</button></div>' +
-                    '</details>' +
+                    '<div class="sdg-hint" id="sdg-scene-hint" role="status" style="display:none !important"></div>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
                     chk("sdg-auto-inject", "autoInject", "提取后自动注入") +
                     chk("sdg-auto-generate", "autoGenerate", "注入后自动生图") +
                     chk("sdg-hide-tag", "hideTagText", "楼层里收起提示词文字") +
                     chk("sdg-show-img", "showImage", "楼层内显示图片") +
+                    field("Latent 站点", '<select id="sdg-scene-site" aria-label="自动切换的 Latent 站点"></select>') +
+                    field("插图位置", '<select id="sdg-inject-mode" aria-label="插图位置">' +
+                        '<option value="bottom">楼层底部</option>' +
+                        '<option value="inline"' + (inlineMode() ? " selected" : "") + '>正文穿插</option></select>') +
+                    '<details class="sdg-anchor-guide" id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
+                        expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 10, "留空使用默认规则")) +
+                        '<div class="sdg-hint">仅限明确成年的角色。自定义规则未写标记时，画室会自动补上格式。</div>' +
+                        '<div class="sdg-btns"><button type="button" id="sdg-scene-reset">' + glyph("reroll") + '恢复默认</button></div>' +
+                    '</details>' +
                     '<div class="sdg-grid2">' +
                         field("延迟（毫秒）", textInput("sdg-delay", "autoDelay", "", "number")) +
                         field("图片宽度（%）", textInput("sdg-imgw", "imageMaxWidth", "", "number")) +
                         field("生图超时（秒）", textInput("sdg-gen-timeout", "genTimeout", "300", "number")) +
                         field("保留张数", textInput("sdg-keepcount", "imageKeepCount", "200", "number")) +
                     '</div>' +
-                    '<div class="sdg-hint">生图超时或点「停止」不会补发。保留张数：只留最新的 N 张本地图片，超出的旧图连文件一起删；0 = 不清理。</div>' +
-
-                    '<h5>' + chickIcon() + '插件</h5>' +
-                    chk("sdg-enabled", "enabled", "启用" + DISPLAY_NAME) +
-                    chk("sdg-show-ball", "showBall", "显示悬浮球") +
+                    '<div class="sdg-hint" id="sdg-keep-hint">超出保留张数会删除旧图文件，填 0 不清理。</div>' +
                     chk("sdg-gen-retry", "genRetryOnce", "失败后自动重试一次") +
-                    chk("sdg-gen-proxy", "genProxy", "走酒馆后端代理（绕跨域，随站点保存）") +
+                    chk("sdg-gen-proxy", "genProxy", "走酒馆后端代理") +
                 '</section>' +
 
                 /* ========== 提取页（工作区在这里） ========== */
@@ -8010,7 +8003,6 @@
             save("showBall", cfg().showBall === false);
             applyBallVisible();
             syncToggles();
-            syncDrawer();
         });
         syncToggles();
         qa(".sdg-grip").forEach(function (b) {
@@ -8084,10 +8076,8 @@
             save("injectMode", ev.target.value === "inline" ? "inline" : "bottom");
             clearRetry();
             if (inlinePreview) setPreview("");
-            setCss(q("#sdg-inline-hint"), "display", inlineMode() ? "" : "none");
             refreshLayerToggle();
             refreshSceneUI();
-            if (isLatentSite(cfg().genEndpoint)) refreshLatentBindingHint();
             setStatus(inlineMode() ? "正文穿插 · 下次提取按剧情选择 2–4 张单幅图" : "插图位置 · 楼层底部", C_OK);
         });
         q("#sdg-auto-latent").addEventListener("change", function (ev) {
@@ -8143,15 +8133,11 @@
             if (String(v) !== String(ev.target.value)) ev.target.value = v;
         });
         numField("#sdg-gen-timeout", "genTimeout", 300, 30, null, null);
-        const powerChanged = function (enabled) {
+        bindChk("#sdg-power", "enabled", function (enabled) {
             if (!enabled) onStop();
             refreshSceneUI();
             syncToggles();
-            syncDrawer();
-        };
-        bindChk("#sdg-power", "enabled", powerChanged);
-        bindChk("#sdg-enabled", "enabled", powerChanged);
-        bindChk("#sdg-show-ball", "showBall", function () { applyBallVisible(); syncToggles(); syncDrawer(); });
+        });
 
         /* 画风 / 提取规则 / 角色锚点 预设 */
         bindPresets();
@@ -8332,7 +8318,8 @@
         const toggle = q("#sdg-auto-latent"), picker = q("#sdg-scene-site"), hint = q("#sdg-scene-hint");
         if (!toggle) return;
         const judge = q("#sdg-nsfw-judge"), s = cfg(), c = ctx();
-        const id = cfg().autoLatentSite;
+        const id = s.autoLatentSite;
+        const inline = inlineMode(), latent = isLatentSite(s.genEndpoint);
         const sites = getProfiles("gen").filter(p => isLatentSite(p.endpoint));
         const selected = sites.find(p => p.id === id);
         const supported = typeof c.setExtensionPrompt === "function" && c.eventSource &&
@@ -8341,22 +8328,21 @@
         if (!usable || !s.sceneJudgeOn || !supported) clearScenePrompt();
         judge.checked = !!s.sceneJudgeOn;
         judge.disabled = !usable || !supported;
-        setCss(judge.closest("label"), "display", id && !inlineMode() && !isLatentSite(s.genEndpoint) ? "" : "none");
+        setCss(judge.closest("label"), "display", id && !inline && !latent ? "" : "none");
         setCss(q("#sdg-scene-rule-box"), "display", usable && supported && judge.checked ? "" : "none");
         toggle.checked = !!id;
-        toggle.disabled = !id && (inlineMode() || isLatentSite(cfg().genEndpoint));
+        toggle.disabled = !id && (inline || latent);
         picker.replaceChildren();
         for (const p of sites) picker.add(new Option(p.name || "Latent", p.id));
         picker.value = id;
-        setCss(picker, "display", id && (sites.length > 1 || (!selected && sites.length)) ? "" : "none");
-        const note = inlineMode() ? "仅楼层底部单图可用，正文穿插时暂停。" :
-            isLatentSite(cfg().genEndpoint) ? "当前已选 Latent，切回日常生图站点后可自动切换。" :
+        setCss(picker.closest(".sdg-field"), "display", id && (sites.length > 1 || (!selected && sites.length)) ? "" : "none");
+        const note = inline && latent ? "自动切换需选日常站点和「楼层底部」。" :
+            inline ? "自动切换需将插图位置设为「楼层底部」。" :
+            latent ? "切回日常站点后可自动切换。" :
             !id ? "" : !selected ? "关联站点已移除，请重新选择或关闭自动切换。" :
             !s.enabled ? "画室已关闭，暂停判断和自动切换。" :
             !selected.key ? "请先在 Latent 站点中填写 Key。" :
-            !supported ? "当前酒馆不支持自动注入，可在预设中约定末尾标记 <!--NSFW-->。" :
-            !judge.checked ? "不注入判断指令。仍识别回复末尾的 <!--NSFW-->，无标记用当前站点。" :
-            "主模型随正文判断。带标记的楼层用 Latent，其余用当前站点。";
+            !supported ? "当前酒馆不支持自动注入，可在预设中约定末尾标记 <!--NSFW-->。" : "";
         hint.textContent = note;
         setCss(hint, "display", note ? "" : "none");
     }
@@ -8384,9 +8370,7 @@
         q("#sdg-latent-size").value = latentResolution(c.grokSize);
         q("#sdg-latent-steps").value = c.latentSteps || DEFAULTS.latentSteps;
         q("#sdg-latent-seed").value = c.latentSeed ?? "";
-        q("#sdg-latent-hint").textContent = c.genProxy
-            ? "酒馆代理 · 可查看排队进度，停止时会请求取消任务。"
-            : "直连 · 停止等待后，站点仍可能继续生图。";
+        setCss(q("#sdg-latent-hint"), "display", c.genProxy ? "none" : "");
     }
     /* 站点下拉 + 该站点的地址/Key/模型 一起刷新到界面 */
     function refreshSiteUI(kind) {
@@ -8596,7 +8580,7 @@
             const xiadeng = isXiadengSite(c.genEndpoint);
             requireGenModel(c.genModel, xiadeng);
             if (xiadeng) {
-                setStatus(c.genProxy ? "虾蹬画站配置已填写，生成一张可验证出图" : "虾蹬画站请勾选「走酒馆后端代理（绕跨域）」后生图",
+                setStatus(c.genProxy ? "虾蹬画站配置已填写，生成一张可验证出图" : "虾蹬画站请勾选「走酒馆后端代理」后生图",
                     c.genProxy ? C_OK : C_WARN);
                 return;
             }
@@ -8686,10 +8670,6 @@
             }
         });
         q("#sdgd-theme").addEventListener("change", function (ev) { save("theme", ev.target.value); applyTheme(); });
-    }
-    function syncDrawer() {
-        const a = q("#sdgd-enabled"); if (a) a.checked = !!cfg().enabled;
-        const b = q("#sdgd-ball"); if (b) b.checked = cfg().showBall !== false;
     }
 
     /* ============================================================

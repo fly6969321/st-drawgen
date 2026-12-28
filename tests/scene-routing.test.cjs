@@ -323,6 +323,28 @@ test('自动切换关闭、手动 Latent、正文穿插、画室关闭和非正�
     assert.equal(f.current(),'');
     assert.equal(f.prompts.length,4);
 });
+test('正常开关判断无额外注释，自动切换不可用时才显示原因，恢复后清除提示', t=>{
+    const f=setup(t);
+    const hint=f.el('scene-hint');
+    assert.equal(hint.style.display,'none');
+    assert.equal(hint.textContent,'');
+    f.el('nsfw-judge').click();
+    assert.equal(hint.style.display,'none');
+    assert.equal(f.el('scene-rule-box').style.display,'none');
+    f.el('nsfw-judge').click();
+    f.change('inject-mode','inline');
+    assert.match(hint.textContent,/楼层底部/);
+    assert.notEqual(hint.style.display,'none');
+    assert.equal(f.el('scene-rule-box').style.display,'none');
+    f.change('gen-site','moss');
+    assert.match(hint.textContent,/日常站点.*楼层底部/);
+    f.change('inject-mode','bottom');
+    assert.match(hint.textContent,/日常站点/);
+    f.change('gen-site','daily');
+    assert.equal(hint.style.display,'none');
+    assert.equal(hint.textContent,'');
+    assert.notEqual(f.el('scene-rule-box').style.display,'none');
+});
 test('关掉 NSFW 判断后不注入，仍支持预设标记，完全关闭后由当前站点处理',async t=>{
     const f=setup(t);
     f.el('nsfw-judge').click();

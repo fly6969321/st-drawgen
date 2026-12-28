@@ -181,7 +181,7 @@ test('关闭再开启也不能让旧提取结果写回', async t => {
     f.respond(() => new Promise(resolve => { release = resolve; }));
     f.emit();
     await f.pump();
-    const power = f.w.document.querySelector('#sdg-enabled');
+    const power = f.w.document.querySelector('#sdg-power');
     power.click();
     power.click();
     release(f.chatResponse('obsolete'));
