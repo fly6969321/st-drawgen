@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.79 */
+/* 咕叽画室 · DrawGen v1.8.80 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -71,8 +71,8 @@
     interpolate-size: allow-keywords !important;
     -webkit-locale: inherit !important;   /* 文字语言跟页面（影响中日文字形挑选），这一项不算样式 */
 }
-:where(#sdg-panel, #sdg-editor, #sdg-ball, #sdgd-root, .sdg-slot, #sdg-image-preview),
-:where(#sdg-panel, #sdg-editor, #sdgd-root, .sdg-slot, #sdg-image-preview) :where(span, div, small, b, p, h5, label, summary, button, textarea, input, select, option),
+:where(#sdg-panel, #sdg-editor, #sdg-ball, #sdgd-root, .sdg-slot, .sdg-group-tools, #sdg-image-preview),
+:where(#sdg-panel, #sdg-editor, #sdgd-root, .sdg-slot, .sdg-group-tools, #sdg-image-preview) :where(span, div, small, b, p, h5, label, summary, button, textarea, input, select, option),
 :where(#sdg-panel, #sdg-editor) ::placeholder {
     font-family: var(--sdg-font) !important;
 }
@@ -180,7 +180,7 @@
 /* ============================================================
    抹茶绿与草莓粉。手机与桌面共用不透明纸色，避免壁纸透色。
    ============================================================ */
-#sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, #sdgd-root, #sdg-image-preview {
+#sdg-panel, #sdg-ball, #sdg-editor, .sdg-slot, .sdg-group-tools, #sdgd-root, #sdg-image-preview {
     --sdg-font: "DrawGen Round", "DrawGen Common", "DrawGen Extended", system-ui, sans-serif !important;
     --sdg-standalone: var(--sdg-bg2) !important;
     --sdg-option: var(--sdg-bg2) !important;
@@ -219,7 +219,7 @@
     --sdg-shadow: 0 8px 26px #10191140, 0 1px 3px #10191130 !important;
 }
 #sdg-panel[data-theme="day"], #sdg-ball[data-theme="day"], #sdg-editor[data-theme="day"],
-:where(html[data-sdg-theme="day"]) :is(.sdg-slot, #sdgd-root, #sdg-image-preview) {
+:where(html[data-sdg-theme="day"]) :is(.sdg-slot, .sdg-group-tools, #sdgd-root, #sdg-image-preview) {
     color-scheme: only light !important;
     --sdg-bg: #e7f1d6 !important;
     --sdg-bg2: #fffdf4 !important;
@@ -1040,6 +1040,84 @@
     border-color: currentColor;
 }
 .sdg-slot-regen:active { filter: brightness(0.94); }
+/* 正文穿插共用一个楼底入口。编号操作仅在点开菜单时占位。 */
+.sdg-group-tools {
+    display: block;
+    box-sizing: border-box;
+    margin: 8px 0 6px;
+    font-size: 13px;
+    line-height: 1.25;
+    color: var(--sdg-fg);
+    text-indent: 0;
+    text-align: left;
+}
+.sdg-group-tools button {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    flex: none;
+    min-height: 28px;
+    margin: 0;
+    padding: 3px 7px;
+    cursor: pointer;
+    font: inherit;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: inherit;
+    background: transparent;
+    box-shadow: none;
+    white-space: nowrap;
+}
+.sdg-group-tools .sdg-group-toggle {
+    flex: 1 1 auto;
+    justify-content: flex-start;
+    gap: 6px;
+    padding: 0;
+    min-width: 0;
+    border: 0;
+}
+.sdg-group-tools .sdg-group-menu,
+.sdg-group-tools .sdg-group-row :is(.sdg-slot-regen, .sdg-genbtn) {
+    border-color: var(--sdg-matcha-line);
+    color: var(--sdg-matcha-ink);
+    background: var(--sdg-matcha-soft);
+}
+.sdg-group-menu .sdg-glyph:last-child { transform: rotate(90deg); }
+.sdg-group-menu[aria-expanded="true"] .sdg-glyph:last-child { transform: rotate(-90deg); }
+.sdg-group-list {
+    box-sizing: border-box;
+    margin: 5px 0 0 auto;
+    max-width: 330px;
+    border: 1px solid var(--sdg-line);
+    border-radius: 10px;
+    background: var(--sdg-standalone);
+    padding: 0 9px;
+}
+.sdg-group-row {
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 216px;
+    margin-inline: auto;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 0;
+    gap: 4px;
+}
+.sdg-group-row + .sdg-group-row { border-top: 1px solid var(--sdg-line); }
+.sdg-group-tools .sdg-pg { width: 24px; padding: 0; }
+.sdg-group-tools .sdg-group-preview { background: var(--sdg-field); border-color: var(--sdg-line); }
+.sdg-group-tools .sdg-group-all {
+    width: 100%;
+    min-height: 36px;
+    border-top: 1px solid var(--sdg-line);
+    border-radius: 0;
+    color: var(--sdg-berry-ink);
+}
+.sdg-group-tools button:disabled { opacity: .65; cursor: default; }
+.sdg-group-tools button:not(:disabled):hover { color: var(--sdg-accent); }
+.sdg-group-tools button:focus-visible { outline: 2px solid var(--sdg-accent); }
 .sdg-spin {
     width: 12px; height: 12px;
     border-radius: 50%;
@@ -1330,7 +1408,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
 /* 手机楼层图：以用户设置的整组宽度为准，只减一次 3px。
    横向偏移由实际屏幕中心决定，不移动正文，也不脱离楼层滚动。 */
 @media (max-width: 720px), (pointer: coarse) and (max-height: 540px) {
-    #chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-bar, .sdg-imgbox, img.sdg-img) {
+    #chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-bar, .sdg-imgbox, img.sdg-img, .sdg-group-tools) {
         box-sizing: border-box !important;
         min-width: 0 !important;
         max-width: 100% !important;
@@ -1359,7 +1437,7 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
         display: flex !important;
         padding: 3px 8px 3px 5px !important;
     }
-    #chat .mes .mes_text :is(.sdg-slot, img.sdg-img.sdg-orphan) {
+    #chat .mes .mes_text :is(.sdg-slot, img.sdg-img.sdg-orphan), #chat .mes .mes_text .sdg-group-tools {
         width: calc(min(var(--sdg-image-width, 100%), var(--sdg-safe-width, 100vw)) - 3px) !important;
         margin-inline: auto !important;
         transform: translateX(var(--sdg-shift, 0px)) !important;
@@ -1368,6 +1446,13 @@ body.sdg-hide-images .sdg-slot-body, body.sdg-hide-images .sdg-img.sdg-orphan { 
     #chat .mes .mes_text .sdg-bar.closed + .sdg-imgbox {
         display: none !important;
     }
+}
+#chat .mes .mes_text :is(.sdg-slot, .sdg-slot-body, .sdg-group-list)[hidden],
+body.sdg-hide-images #chat .mes .mes_text .sdg-group-tools {
+    display: none !important;
+}
+#chat .mes .mes_text p:has(> .sdg-only-in-paragraph[hidden]:only-child) {
+    display: contents !important;
 }
 }
 

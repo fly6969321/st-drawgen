@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.79
+ *  咕叽画室 · DrawGen v1.8.80
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.79";
+    const VERSION = "1.8.80";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -1382,7 +1382,8 @@
     let layersFresh = false;      // 分层框里的内容是否有效（来自成功分层或用户手改）
     let panelVisible = false;
     const genBusy = {};           // "楼号:槽位" → true，正在生图的槽
-    const collapsed = {};         // "楼号:槽位" → true，图被折叠起来了
+    const collapsed = {};         // "楼号:回复:图库编号" → true
+    let foldedInline = new WeakMap(); // 消息 → 折叠的回复编号。删楼后新消息默认展开。
 
     /* ============================================================
        小工具
@@ -3790,10 +3791,39 @@
                     const tg = ev.target;
                     if (!tg || !tg.closest) return;
                     /* 楼里：生成图片 / 折叠条 / ↻ 重画 / 翻页（点图由 bindImagePreview 安装的监听处理） */
-                    const slot = tg.closest(".sdg-slot");
+                    const slot = tg.closest(".sdg-slot, .sdg-group-tools");
                     if (slot) {
                         const m0 = slot.closest(".mes"); const idx0 = m0 ? Number(m0.getAttribute("mesid")) : NaN;
-                        const si = Number(slot.getAttribute("data-i"));
+                        const msg = (ctx().chat || [])[idx0];
+                        if (!msg) return;
+                        const group = slot.classList.contains("sdg-group-tools");
+                        // 编辑、切换回复后，旧菜单上的编号不能用于新正文。
+                        if (group && (slot.__sdgText !== msg.mes || slot.dataset.swipe !== swipeKey(msg))) {
+                            ev.preventDefault(); ev.stopPropagation();
+                            renderFloorImage(idx0);
+                            return;
+                        }
+                        const target = tg.closest(".sdg-group-row") || slot;
+                        const si = Number(target.getAttribute("data-i"));
+                        const menu = tg.closest(".sdg-group-menu");
+                        if (menu) {
+                            ev.preventDefault(); ev.stopPropagation();
+                            const list = slot.querySelector(".sdg-group-list");
+                            list.hidden = !list.hidden;
+                            menu.setAttribute("aria-expanded", String(!list.hidden));
+                            if (!list.hidden) list.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+                            return;
+                        }
+                        if (tg.closest(".sdg-group-all")) {
+                            ev.preventDefault(); ev.stopPropagation();
+                            onRegenFloor(idx0, true);
+                            return;
+                        }
+                        if (tg.closest(".sdg-group-preview")) {
+                            ev.preventDefault(); ev.stopPropagation();
+                            openImagePreview(getImage(msg, Number(target.dataset.gallerySlot)), tg.closest("button"));
+                            return;
+                        }
                         if (tg.closest(".sdg-slot-regen")) {
                             ev.preventDefault(); ev.stopPropagation();
                             if (Number.isFinite(idx0)) onGenSlot(idx0, si, true);
@@ -3807,22 +3837,30 @@
                         const pg = tg.closest(".sdg-pg");
                         if (pg) {
                             ev.preventDefault(); ev.stopPropagation();
-                            const msgP = (ctx().chat || [])[idx0];
-                            if (msgP) {
-                                stepImage(msgP, Number(slot.dataset.gallerySlot), Number(pg.getAttribute("data-d")) || 1);
-                                syncSwipeExtra(msgP);
-                                persistChat("翻图");
-                                slot.removeAttribute("data-sig");
-                                renderFloorImage(idx0);
-                            }
+                            stepImage(msg, Number(target.dataset.gallerySlot), Number(pg.getAttribute("data-d")) || 1);
+                            syncSwipeExtra(msg);
+                            persistChat("翻图");
+                            slot.removeAttribute("data-sig");
+                            renderFloorImage(idx0);
                             return;
                         }
                         if (tg.closest(".sdg-bar")) {
                             ev.preventDefault(); ev.stopPropagation();
-                            const k = idx0 + ":" + swipeKey((ctx().chat || [])[idx0]) + ":" + slot.dataset.gallerySlot;
-                            collapsed[k] = !collapsed[k];
+                            const top = group && slot.getBoundingClientRect().top;
+                            if (group) {
+                                const folded = foldedInline.get(msg) || new Set();
+                                const sk = swipeKey(msg);
+                                if (!folded.delete(sk)) folded.add(sk);
+                                foldedInline.set(msg, folded);
+                                slot.querySelector(".sdg-group-list").hidden = true;
+                                slot.querySelector(".sdg-group-menu").setAttribute("aria-expanded", "false");
+                            } else {
+                                const k = idx0 + ":" + swipeKey(msg) + ":" + slot.dataset.gallerySlot;
+                                collapsed[k] = !collapsed[k];
+                            }
                             slot.removeAttribute("data-sig");
                             renderFloorImage(idx0);
+                            if (group) keepGroupPosition(slot, top);
                             return;
                         }
                         return;
@@ -5850,8 +5888,86 @@
     }
 
 
-    /* 一个槽三种样子：生成图片按钮 / 生成中 / 折叠条+图 */
-    function fillSlot(body, state, src, open, cur, total) {
+    function historyPager(cur, total) {
+        return total > 1
+            ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张" aria-label="上一张">' + glyph("left") + '</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张" aria-label="下一张">' + glyph("right") + '</button></span>'
+            : '';
+    }
+
+    // 只合并本楼穿插写入且仍存在的标记，普通单图和手写标记沿用各自的工具栏。
+    function inlineGroupIndices(msg, tags) {
+        const indices = new Set();
+        const records = inlineRecords(msg);
+        if (records.length < 2) return indices;
+        const blocks = new Set(records.map(r => r.block.trim()));
+        tags.forEach((tag, i) => { if (blocks.delete(tag.full)) indices.add(i); });
+        if (indices.size < 2) indices.clear();
+        return indices;
+    }
+
+    // 整组收放会改变按钮上方的高度。只在主动点击时补偿滚动，保持阅读位置。
+    function keepGroupPosition(tools, top) {
+        const dy = tools.getBoundingClientRect().top - top;
+        if (Math.abs(dy) < 1) return;
+        for (let p = tools.parentElement; p; p = p.parentElement) {
+            if (p.scrollHeight > p.clientHeight && /^(auto|scroll|overlay)$/.test(getComputedStyle(p).overflowY)) {
+                p.scrollTop += dy;
+                return;
+            }
+        }
+        if (document.scrollingElement) document.scrollingElement.scrollTop += dy;
+    }
+
+    function renderGroupTools(root, msg, rows, open) {
+        let tools = root.querySelector(".sdg-group-tools");
+        if (rows.length < 2) { tools?.remove(); return; }
+        if (!tools) {
+            tools = document.createElement("div");
+            tools.className = "sdg-group-tools";
+            tools.innerHTML = '<div class="sdg-bar">' +
+                '<button type="button" class="sdg-group-toggle sdg-bar-l"><span class="sdg-bar-ico">' + chickIcon() +
+                '</span><span class="sdg-bar-txt"></span></button>' +
+                '<button type="button" class="sdg-group-menu" aria-expanded="false">' + glyph("reroll") + '<span></span>' + glyph("right") + '</button></div>' +
+                '<div class="sdg-group-list" hidden></div>';
+        }
+        if (tools !== root.lastChild) root.appendChild(tools);
+        watchFloorImage(tools);
+        // 异步补建槽用倒序插入。用户看到的编号始终按正文顺序，不跟随图库编号。
+        rows.sort((a,b) => a.index - b.index);
+        const sig = [open, ...rows.map(r => [r.index,r.gallery,r.busy,r.ready,r.cur,r.total].join("/"))].join("|");
+        if (tools.dataset.sig === sig && tools.__sdgText === msg.mes && tools.dataset.swipe === swipeKey(msg)) return;
+        const list = tools.querySelector(".sdg-group-list");
+        const menu = tools.querySelector(".sdg-group-menu");
+        if (tools.__sdgText !== msg.mes || tools.dataset.swipe !== swipeKey(msg)) {
+            list.hidden = true;
+            menu.setAttribute("aria-expanded", "false");
+        }
+        tools.dataset.sig = sig;
+        tools.dataset.swipe = swipeKey(msg);
+        tools.__sdgText = msg.mes;
+        const count = rows.length, ready = rows.filter(r => r.ready).length;
+        const busy = rows.some(r => r.busy);
+        tools.querySelector(".sdg-bar").classList.toggle("closed", !open);
+        tools.querySelector(".sdg-group-toggle").setAttribute("aria-expanded", String(open));
+        tools.querySelector(".sdg-bar-txt").textContent = (open ? "收起插图" : "查看插图") + " · " +
+            (ready === count ? count : ready + "/" + count) + " 张";
+        menu.querySelector("span").textContent = busy ? "生成中" : ready ? "重画" : "生成";
+        const disabled = busy ? " disabled" : "";
+        list.innerHTML = rows.map((r,n) => {
+            const name = "第 " + (n + 1) + " 张";
+            const action = r.ready ? "重画" : "生成";
+            return '<div class="sdg-group-row" data-i="' + r.index + '" data-gallery-slot="' + r.gallery + '">' +
+                '<button type="button" class="' + (r.ready ? "sdg-slot-regen" : "sdg-genbtn") + '"' + disabled + '>' +
+                (r.busy ? '<span class="sdg-spin"></span>' + name + '生成中' : action + name) + '</button>' +
+                (r.ready ? '<span class="sdg-bar-r">' + historyPager(r.cur, r.total) +
+                    '<button type="button" class="sdg-group-preview" aria-label="预览' + name + '">预览</button></span>' : '') + '</div>';
+        }).join("") + (ready === count || !ready
+            ? '<button type="button" class="sdg-group-all"' + disabled + '>' + (ready ? "全部重画" : "全部生成") + "（" + count + " 张）</button>" : "");
+    }
+
+    /* 穿插组在原文只显示图片，单图继续在原位提供全部操作。 */
+    function fillSlot(body, state, src, open, cur, total, grouped) {
+        if (grouped && !src) { body.replaceChildren(); return; }
         if (state === "busy") {
             body.innerHTML = '<button type="button" class="sdg-genbtn" disabled><span class="sdg-spin"></span> 生成中…</button>';
             return;
@@ -5860,13 +5976,11 @@
             body.innerHTML = '<button type="button" class="sdg-genbtn">' + glyph("gen") + '生成图片</button>';
             return;
         }
-        const barHTML =
+        const barHTML = grouped ? "" :
             '<div class="sdg-bar' + (open ? "" : " closed") + '">' +
                 '<span class="sdg-bar-l"><span class="sdg-bar-ico">' + chickIcon() + '</span><span class="sdg-bar-txt">' + (open ? "收起图片" : "查看图片") + '</span></span>' +
                 '<span class="sdg-bar-r">' +
-                    (total > 1
-                        ? '<span class="sdg-pager"><button type="button" class="sdg-pg" data-d="-1" title="上一张">' + glyph("left") + '</button><span class="sdg-pgn">' + (cur + 1) + '/' + total + '</span><button type="button" class="sdg-pg" data-d="1" title="下一张">' + glyph("right") + '</button></span>'
-                        : '') +
+                    historyPager(cur, total) +
                     '<button type="button" class="sdg-slot-regen" title="重新生成一张（旧图保留可翻看）">' + glyph("reroll") + '重画</button>' +
                 '</span>' +
             '</div>';
@@ -5875,11 +5989,9 @@
            往上翻的时候像被弹回图片那里（style.css 的 overflow-anchor 反制管不了这个）。 */
         const prevImg = body.querySelector(".sdg-imgbox .sdg-img");
         if (prevImg) {
-            const tmp = document.createElement("div");
-            tmp.innerHTML = barHTML;
             const oldBar = body.querySelector(".sdg-bar");
-            if (oldBar) oldBar.replaceWith(tmp.firstChild);
-            else body.insertBefore(tmp.firstChild, body.firstChild);
+            if (oldBar) oldBar.remove();
+            if (barHTML) body.insertAdjacentHTML("afterbegin", barHTML);
             const box = prevImg.parentNode;
             if (box && box.classList.contains("sdg-imgbox")) box.style.display = open ? "" : "none";
             if (prevImg.getAttribute("src") !== src) {
@@ -5921,7 +6033,7 @@
             while (p && p !== root) {
                 const tag = p.nodeName;
                 if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" ||
-                    (p.classList && p.classList.contains("sdg-slot"))) { skip = true; break; }
+                    (p.classList && (p.classList.contains("sdg-slot") || p.classList.contains("sdg-group-tools")))) { skip = true; break; }
                 p = p.parentNode;
             }
             if (!skip && n.nodeValue && (n.nodeValue.indexOf("#") >= 0 || n.nodeValue.indexOf("<") >= 0)) nodes.push(n);
@@ -5973,7 +6085,7 @@
                 while (par && par !== root) {
                     const tag = par.nodeName;
                     if (tag === "SCRIPT" || tag === "STYLE" || tag === "PRE" || tag === "CODE" || tag === "TEXTAREA" ||
-                        (par.classList && par.classList.contains("sdg-slot"))) { skip = true; break; }
+                        (par.classList && (par.classList.contains("sdg-slot") || par.classList.contains("sdg-group-tools")))) { skip = true; break; }
                     par = par.parentNode;
                 }
                 if (skip) continue;
@@ -6063,7 +6175,7 @@
             floorFrame = null;
             const targets = pendingFloors;
             pendingFloors = new Set();
-            centerFloorImages(targets || qa("#chat .mes .mes_text :is(.sdg-slot, img.sdg-img.sdg-orphan)"));
+            centerFloorImages(targets || qa("#chat .mes .mes_text :is(.sdg-slot, .sdg-group-tools, img.sdg-img.sdg-orphan)"));
         });
     }
     function watchFloorImage(node) {
@@ -6130,7 +6242,7 @@
         do {
             const node = scan.currentNode;
             if (node.nodeType === 1) {
-                if (node.matches("br,hr,p,div,li,blockquote,section,article,.sdg-slot,script,style,pre,code,textarea,details,summary,[hidden]")) break;
+                if (node.matches("br,hr,p,div,li,blockquote,section,article,.sdg-slot,.sdg-group-tools,script,style,pre,code,textarea,details,summary,[hidden]")) break;
                 continue;
             }
             let off = 0;
@@ -6162,7 +6274,7 @@
         const nodes = [];
         let key = "", node;
         while ((node = walk.nextNode())) {
-            if (node.parentElement?.closest(".sdg-slot,script,style,pre,code,textarea,details,summary,[hidden]")) continue;
+            if (node.parentElement?.closest(".sdg-slot,.sdg-group-tools,script,style,pre,code,textarea,details,summary,[hidden]")) continue;
             const value = inlineKey(node.data);
             if (value) {
                 nodes.push({ node, start: key.length, end: key.length + value.length });
@@ -6226,6 +6338,7 @@
         /* swipe 变了：这楼的槽全部作废重来（否则旧回复的图挂在新回复上） */
         const sk = swipeKey(msg);
         if (mesEl.getAttribute("data-sdg-swipe") !== sk) {
+            el.querySelector(".sdg-group-tools")?.remove();
             qa('#chat .mes[mesid="' + idx + '"] .sdg-slot').forEach(function (x) { x.remove(); });
             const orphan0 = el.querySelector("img.sdg-img.sdg-orphan"); if (orphan0) orphan0.remove();
             mesEl.setAttribute("data-sdg-swipe", sk);
@@ -6235,6 +6348,7 @@
            这里绝不能动数据：重绘会在启动、切聊天、每次 DOM 变动后把所有楼跑一遍，
            在这儿删东西等于拿显示状态去改她的聊天记录。清图只认 tagsSeen 的前后对比。 */
         if (!tags.length) {
+            el.querySelector(".sdg-group-tools")?.remove();
             qa('#chat .mes[mesid="' + idx + '"] .sdg-slot').forEach(function (x) { x.remove(); });
             return showOrphanImage(el, hasAnyImage(msg) ? getImage(msg, 0) : "");
         }
@@ -6281,6 +6395,9 @@
             following = slot;
         }
         unmatched.forEach(slot => slot.remove());
+        const inline = inlineGroupIndices(msg, tags);
+        const groupOpen = !foldedInline.get(msg)?.has(sk);
+        const rows = [];
         slots.forEach(function (slot, index) {
             watchFloorImage(slot);
             const binding = bindings[index], i = binding.slot;
@@ -6293,14 +6410,27 @@
             const src = getImage(msg, i);
             const total = getImageCount(msg, i), cur = getImageCur(msg, i);
             const busy = !!genBusy[idx + ":" + sk + ":" + i];
-            const open = !collapsed[idx + ":" + sk + ":" + i];
-            const state = busy ? "busy" : (src ? "img" : "empty");
-            const sig = state + "|" + (state === "img" ? (open ? "o" : "c") + "|" + cur + "/" + total + "|" + src.length : "");
+            const grouped = inline.has(index);
+            if (grouped) rows.push({ index, gallery: i, busy, ready: !!src, cur, total });
+            const open = grouped ? groupOpen : !collapsed[idx + ":" + sk + ":" + i];
+            const folded = grouped && (!open || !src);
+            if (grouped || slot.dataset.sig?.startsWith("inline|")) {
+                if (slot.hidden !== (folded && hide)) slot.hidden = folded && hide;
+                if (body.hidden !== folded) body.hidden = folded;
+                // Markdown 重新渲染后，独占一段的图片可能有自己的空段落外壳。
+                const parent = slot.parentElement;
+                const alone = slot.hidden && parent?.tagName === "P" && Array.from(parent.childNodes).every(n =>
+                    n === slot || n.nodeType === 8 || (n.nodeType === 3 && !n.data.trim()));
+                slot.classList.toggle("sdg-only-in-paragraph", !!alone);
+            }
+            const state = busy && !grouped ? "busy" : (src ? "img" : "empty");
+            const sig = (grouped ? "inline|" : "") + state + "|" + (state === "img" ? (open ? "o" : "c") + "|" + cur + "/" + total + "|" + src.length : "");
             if (slot.getAttribute("data-sig") === sig && slot.__sdgSrc === src) return;
             slot.__sdgSrc = src;
             slot.setAttribute("data-sig", sig);
-            fillSlot(body, state, src, open, cur, total);
+            fillSlot(body, state, src, open, cur, total, grouped);
         });
+        renderGroupTools(el, msg, rows, groupOpen);
         return true;
     }
     function renderAllImages() {
@@ -6997,15 +7127,18 @@
             await generateForFloor(idx, desc, undefined, activeLayersForInject());
         } catch (e) { /* 已提示 */ }
     }
-    async function onRegenFloor(idx) {
+    async function onRegenFloor(idx, inlineOnly = false) {
         try {
             const msg = (ctx().chat || [])[idx];
             if (!msg) return;
             const tags = findAllTags(msg.mes);
+            const selected = inlineOnly ? inlineGroupIndices(msg, tags) : null;
+            if (inlineOnly && !selected.size) return;
             if (!tags.length) { const rec = injectRecord(msg); await generateForFloor(idx, rec ? rec.desc : "", 0); return; }
             const target = floorTarget(idx);
             const batch = stopEpoch;
             for (let s = 0; s < tags.length; s++) {
+                if (selected && !selected.has(s)) continue;
                 if (batch !== stopEpoch) break;
                 if (!floorTargetMatches(target)) {
                     setStatus("回复已切换或修改，已停止原回复剩余图片的重画", C_WARN);
@@ -7865,7 +7998,8 @@
             st.id = "sdg-imgw-style";
             document.head.appendChild(st);
         }
-        st.textContent = ".sdg-slot,.sdg-img.sdg-orphan{max-width:" + w + "% !important;--sdg-image-width:" + w + "%;}";
+        st.textContent = ".sdg-slot,.sdg-img.sdg-orphan{max-width:" + w + "% !important;--sdg-image-width:" + w + "%;}" +
+            ".sdg-group-tools{--sdg-image-width:max(min(100%,270px)," + w + "%);max-width:var(--sdg-image-width) !important;}";
     }
 
     /* ============================================================
@@ -8371,6 +8505,7 @@
                     /* 折叠状态按「楼号:槽位」记，tagsSeen 按楼号记 swipe——跨聊天都会串楼层，
                        tagsSeen 串了会让清图逻辑把新聊天同楼号的图当成「她删了标记」误清掉 */
                     for (const k in collapsed) delete collapsed[k];
+                    foldedInline = new WeakMap();
                     tagsSeen = new WeakMap();
                     /* 分层框还是旧聊天的内容，不清会把旧场景沿用到新聊天 */
                     setLayerBoxes({});

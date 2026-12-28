@@ -21,6 +21,11 @@ function studio(t, options = {}, paragraphs = prose) {
     const click = async id => { el('btn-' + id).click(); await f.settle(); };
     function layout() {
         const display = root.cloneNode(true);
+        const tools = display.querySelector('.sdg-group-tools');
+        if (tools) {
+            assert.equal(tools, display.lastElementChild);
+            tools.remove();
+        }
         for (const s of display.querySelectorAll('.sdg-slot')) s.replaceWith('['+s.dataset.i+']');
         return display.textContent.replace(/\s/g,'');
     }
@@ -65,6 +70,180 @@ for(const n of [2,3,4]) test('自动穿插 '+n+' 张，单次提取、按原文�
     f.debug.renderFloorImage(0);
     assert.equal(f.layout(),expected);
     assert.equal(f.root.querySelectorAll('img.sdg-img').length,n);
+});
+
+for(const n of [2,3,4]) test('同一楼穿插 '+n+' 张只留一条折叠栏，操作整组不改原文或重新请求',async t=>{
+    const f=studio(t);
+    f.reply(Array.from({length:n},(_,i)=>shot(i+1)));
+    f.emit();await f.settle();
+    const slots=()=>[...f.root.querySelectorAll('.sdg-slot')];
+    const toggle=()=>f.root.querySelector('.sdg-group-toggle');
+    const original=f.msg.mes, layout=f.layout(), images=slots().map(s=>s.querySelector('img.sdg-img'));
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    assert.equal(toggle().closest('.sdg-group-tools'),f.root.lastElementChild);
+    assert.equal(f.root.lastElementChild.previousElementSibling.textContent,prose.at(-1));
+    assert.equal(f.root.querySelector('.sdg-slot .sdg-bar'),null);
+    assert.ok(toggle().textContent.includes(n+' 张'));
+    assert.equal(toggle().getAttribute('aria-expanded'),'true');
+    assert.ok(f.root.querySelector('.sdg-group-list').hidden);
+    toggle().click();
+    assert.equal(toggle().getAttribute('aria-expanded'),'false');
+    assert.ok(slots().every(s=>s.hidden));
+    assert.ok(slots().every(s=>s.querySelector('.sdg-imgbox').style.display==='none'));
+    f.debug.renderFloorImage(0);
+    assert.equal(f.root.querySelectorAll('.sdg-bar.closed').length,1);
+    toggle().click();
+    assert.ok(slots().every((s,i)=>!s.hidden&&s.querySelector('.sdg-imgbox').style.display===''&&s.querySelector('img')===images[i]));
+    assert.equal(f.layout(),layout);
+    assert.equal(f.msg.mes,original);
+    toggle().click();
+    f.root.innerHTML=original.split('\n\n').map(s=>'<p>'+s+'</p>').join('');
+    f.debug.renderFloorImage(0);
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    assert.equal(toggle().getAttribute('aria-expanded'),'false');
+    assert.equal(f.layout(),layout);
+    assert.equal(f.extraction().length,1);
+    assert.equal(f.generation().length,n);
+});
+
+test('单张操作只重画选中的画面，翻页和预览使用它自己的图库',async t=>{
+    const f=studio(t);
+    f.reply([shot(1),shot(3),shot(5)]);
+    f.emit();await f.settle();
+    const list=()=>f.root.querySelector('.sdg-group-list');
+    const rows=()=>list().querySelectorAll('.sdg-group-row');
+    const second=()=>f.root.querySelector('.sdg-slot[data-i="1"] img');
+    f.root.querySelector('.sdg-group-menu').click();
+    assert.equal(list().hidden,false);
+    assert.equal(rows().length,3);
+    rows()[1].querySelector('.sdg-slot-regen').click();
+    await f.settle();
+    assert.deepEqual(f.generation().map(c=>c.body.prompt),['ink / Scene 1','ink / Scene 3','ink / Scene 5','ink / Scene 3']);
+    assert.deepEqual([0,1,2].map(i=>f.debug.getImageCount(f.msg,i)),[1,2,1]);
+    f.debug.setImage(f.msg,1,'/distinct.jpg');
+    f.debug.renderFloorImage(0);
+    assert.equal(list().hidden,false);
+    assert.equal(second().getAttribute('src'),'/distinct.jpg');
+    rows()[1].querySelector('.sdg-pg[data-d="-1"]').click();
+    assert.equal(rows()[1].querySelector('.sdg-pgn').textContent,'2/3');
+    assert.notEqual(second().getAttribute('src'),'/distinct.jpg');
+    second().click();
+    assert.equal(f.w.document.querySelector('#sdg-image-preview img').getAttribute('src'),second().getAttribute('src'));
+    f.w.document.querySelector('.sdg-preview-close').click();
+    f.root.querySelector('.sdg-group-toggle').click();
+    assert.equal(list().hidden,true);
+    assert.equal(f.generation().length,4);
+});
+
+test('未出图时可逐张补图，收起后生成完成不自动展开，删至一张恢复原折叠栏',async t=>{
+    const f=studio(t,{autoGenerate:false});
+    f.emit();await f.settle();
+    const control=()=>f.root.querySelector('.sdg-group-toggle');
+    const tasks=()=>f.root.querySelectorAll('.sdg-group-row .sdg-genbtn');
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    f.root.querySelector('.sdg-group-menu').click();
+    assert.equal(tasks().length,2);
+    tasks()[1].click();await f.settle();
+    assert.deepEqual(f.generation().map(c=>c.body.prompt),['ink / Scene 3']);
+    control().click();
+    f.root.querySelector('.sdg-group-menu').click();
+    tasks()[0].click();await f.settle();
+    assert.equal(control().getAttribute('aria-expanded'),'false');
+    assert.equal(f.generation().length,2);
+    f.msg.mes=f.msg.swipes[0]=f.msg.mes.replace('image###Scene 1###','');
+    f.debug.renderFloorImage(0);
+    assert.equal(control(),null);
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    assert.ok(!f.root.querySelector('.sdg-slot').hidden);
+    assert.ok(f.root.querySelector('.sdg-slot-regen'));
+});
+
+test('从正文删除原第 1 张后重新编号，重画与翻图均跟随剩余画面',async t=>{
+    const f=studio(t);
+    f.reply([shot(1),shot(3),shot(5)]);
+    f.emit();await f.settle();
+    f.root.querySelector('.sdg-group-menu').click();
+    f.msg.mes=f.msg.swipes[0]=f.msg.mes.replace('image###Scene 1###','');
+    f.root.querySelector('.sdg-group-row .sdg-slot-regen').click(); // 编辑刚结束，旧按钮不可发请求
+    await f.settle();
+    assert.equal(f.generation().length,3);
+    assert.equal(f.root.querySelectorAll('.sdg-group-row').length,2);
+    f.root.querySelector('.sdg-group-menu').click();
+    const first=()=>f.root.querySelector('.sdg-group-row');
+    assert.equal(first().dataset.gallerySlot,'1');
+    assert.match(first().textContent,/重画第 1 张/);
+    first().querySelector('.sdg-slot-regen').click();await f.settle();
+    assert.equal(f.generation().at(-1).body.prompt,'ink / Scene 3');
+    first().querySelector('.sdg-pg[data-d="-1"]').click();
+    assert.equal(f.debug.getImageCur(f.msg,1),0);
+    assert.equal(f.debug.getImageCount(f.msg,2),1);
+    assert.equal(f.generation().length,4);
+});
+
+test('全部重画只处理穿插的编号，保留其他手填标签和折叠状态',async t=>{
+    const f=studio(t,{},[...prose,'image###manual###']);
+    f.emit();await f.settle();
+    assert.equal(f.root.querySelectorAll('.sdg-group-tools').length,1);
+    assert.equal(f.root.querySelectorAll('.sdg-slot .sdg-genbtn').length,1);
+    f.root.querySelector('.sdg-group-toggle').click();
+    f.root.querySelector('.sdg-group-menu').click();
+    assert.equal(f.generation().length,2);
+    f.root.querySelector('.sdg-group-all').click();await f.settle();
+    assert.deepEqual(f.generation().map(c=>c.body.prompt),['ink / Scene 1','ink / Scene 3','ink / Scene 1','ink / Scene 3']);
+    assert.equal(f.root.querySelectorAll('.sdg-slot[hidden]').length,2);
+    assert.ok(f.root.querySelector('.sdg-group-tools .sdg-bar.closed'));
+    const preview=f.root.querySelector('.sdg-group-preview');
+    preview.click();
+    assert.ok(f.w.document.querySelector('#sdg-image-preview'));
+    assert.equal(f.generation().length,4);
+});
+
+test('穿插栏按回复隔离，回复切换和切回时没有重复工具栏或串图',async t=>{
+    const f=studio(t);
+    f.emit();await f.settle();
+    const original=f.msg.mes, extras=f.msg.extra;
+    const first=()=>f.root.querySelector('.sdg-group-toggle');
+    first().click();
+    f.msg.swipe_id=1; f.msg.mes=f.msg.swipes[1]=prose.join('\n\n');f.msg.extra={};
+    f.root.innerHTML=prose.map(p=>'<p>'+p+'</p>').join('');
+    f.debug.renderFloorImage(0);
+    assert.equal(f.root.querySelector('.sdg-group-tools'),null);
+    f.reply([shot(2),shot(4)]);
+    await f.click('extract');await f.click('inject');await f.click('generate');
+    assert.equal(first().getAttribute('aria-expanded'),'true');
+    f.msg.swipe_id=0;f.msg.mes=original;f.msg.extra=extras;
+    f.root.innerHTML=original.split('\n\n').map(s=>'<p>'+s+'</p>').join('');
+    f.debug.renderFloorImage(0);
+    assert.equal(first().getAttribute('aria-expanded'),'false');
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    assert.equal(f.generation().length,4);
+});
+
+test('删楼后新消息重用楼号仍默认展开，生成中收起不会打断队列',async t=>{
+    const f=studio(t);
+    f.emit();await f.settle();
+    const toggle=()=>f.root.querySelector('.sdg-group-toggle');
+    toggle().click();
+    const next=f.ctx.chat[0]=message(prose.join('\n\n'));
+    f.root.innerHTML=prose.map(p=>'<p>'+p+'</p>').join('');
+    let response;
+    f.respond(call=>{
+        if(call.kind==='extract')return f.chatResponse(JSON.stringify([shot(2),shot(3),shot(4)]));
+        if(!response)return new Promise(resolve=>{response=resolve});
+        return f.response({data:[{b64_json:DATA.split(',')[1]}]});
+    });
+    f.emit();
+    for(let i=0;i<40&&!response;i++)await f.pump();
+    assert.equal(typeof response,'function');
+    assert.equal(toggle().getAttribute('aria-expanded'),'true');
+    assert.match(f.root.querySelector('.sdg-group-menu').textContent,/生成中/);
+    toggle().click();
+    response(f.response({data:[{b64_json:DATA.split(',')[1]}]}));
+    await f.settle();
+    assert.equal(toggle().getAttribute('aria-expanded'),'false');
+    assert.equal(f.root.querySelectorAll('.sdg-slot[hidden]').length,3);
+    assert.deepEqual([0,1,2].map(i=>f.debug.getImageCount(next,i)),[1,1,1]);
+    assert.equal(f.generation().length,5);
 });
 
 test('手动提取逐张编辑，整组注入幂等，已有图片不重复计费，重新提取替换旧组',async t=>{
