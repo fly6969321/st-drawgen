@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.80
+ *  咕叽画室 · DrawGen v1.8.82
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.80";
+    const VERSION = "1.8.82";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -194,6 +194,7 @@
         "5. 这些角色锚点只用于校准已出场角色的外貌，不用于凭空增加角色。"
     ].join("\n");
 
+    const DEFAULT_SCENE_RULE = "仅当本轮剧情中明确成年的角色正在发生性行为时标记为 NSFW。若已转场，以最新场景为准。暧昧、拥抱、亲吻、同床、日常更衣、事后相处、谈论、回忆或想象均不标记。";
     const DEFAULTS = {
         enabled: true,
         theme: "night",             // day | night
@@ -223,6 +224,9 @@
         // —— 注入 ——
         template: DEFAULT_TEMPLATE,
         injectMode: "bottom",       // bottom = 楼层底部，inline = 正文穿插
+        autoLatentSite: "",         // 仅楼底单图。空值关，非空为已选 Latent 站点 ID
+        sceneJudgeOn: true,         // 仅在自动切换已启用时注入；关闭可自行在预设里约定标记
+        sceneJudgeRule: DEFAULT_SCENE_RULE,
         autoExtract: true,
         autoInject: true,
         autoGenerate: true,
@@ -1371,6 +1375,7 @@
 
     let currentDesc = "", currentIdx = -1, processing = false, initialized = false;
     let previewReport = null;
+    let scenePreview = null;
     let inlinePreview = null;
     let extractEpoch = 0, stopEpoch = 0;
     const extAborts = new Set();
@@ -3026,7 +3031,8 @@
         const e = q("#sdg-status");
         if (e) { e.textContent = t; setCss(e, "color", color || ""); }
     }
-    function setPreview(t, report = null, batch = null) {
+    function setPreview(t, report = null, batch = null, scene = null) {
+        scenePreview = scene;
         inlinePreview = batch;
         const picker = q("#sdg-inline-picker");
         if (picker) {
@@ -3043,6 +3049,11 @@
         if (e) e.value = String(t || "");
         currentDesc = String(t || "");
         previewReport = report;
+        const route = q("#sdg-scene-preview");
+        if (route) {
+            route.textContent = scene ? "本次生图 · " + report.sceneName : "";
+            setCss(route, "display", scene ? "" : "none");
+        }
         refreshLatentCount();
     }
     function previewDescription() {
@@ -3195,6 +3206,63 @@
     }
     /* MOSS 和正文穿插都按单幅整段描述处理，保留原来的分层偏好。 */
     function inlineMode() { return cfg().injectMode === "inline"; }
+    function sceneSiteId() {
+        const c = cfg();
+        return c.enabled && c.autoLatentSite && !inlineMode() && !isLatentSite(c.genEndpoint) ? c.autoLatentSite : "";
+    }
+    // 酒馆主回复只给一个场景标记。站点、密钥、画风和规则始终取自本地设置。
+    function sceneUnchanged(scene) {
+        return scene.id === sceneSiteId() && scene.base === cfg().genProfileId && scene.endpoint === cfg().genEndpoint;
+    }
+    function previewSite(idx) {
+        if (!scenePreview) return undefined;
+        if (scenePreview.target.idx !== idx || !floorTargetMatches(scenePreview.target) || !sceneUnchanged(scenePreview)) {
+            throw new Error("回复或自动切换设置已变化，请重新提取");
+        }
+        return scenePreview.siteId;
+    }
+    const SCENE_PROMPT_KEY = "st-drawgen-scene";
+    let scenePromptOwner = null;
+    function clearScenePrompt() {
+        const c = scenePromptOwner;
+        if (!c) return;
+        scenePromptOwner = null;
+        try { c.setExtensionPrompt(SCENE_PROMPT_KEY, "", 1, 0, false, 0); }
+        catch (e) { log("清除场景判断指令失败", e.message); }
+    }
+    function prepareScenePrompt(type, options, dryRun) {
+        clearScenePrompt();
+        if (dryRun || options?.quiet_prompt || options?.quietImage || options?.signal?.aborted ||
+            !["", "normal", "swipe", "regenerate", "continue", "append", "appendFinal", "group_chat"].includes(type || "")) return;
+        const s = cfg(), id = sceneSiteId();
+        if (!id || !s.enabled || !s.sceneJudgeOn) return;
+        const c = ctx();
+        if (typeof c.setExtensionPrompt !== "function" ||
+            !getProfiles("gen").some(p => p.id === id && isLatentSite(p.endpoint))) return;
+        const prompt = [
+            "【本轮插图标记】正常撰写剧情，不因标记改变内容。只判断本轮，不沿用历史标记。",
+            String(s.sceneJudgeRule || "").trim() || DEFAULT_SCENE_RULE,
+            "仅限明确成年的参与者。符合 NSFW 条件时，在整条回复的最后一行单独写 <!--NSFW-->，其余情况不加标记。不要解释判断。"
+        ].join("\n");
+        try {
+            // IN_CHAT，深度 0，关闭世界书扫描，角色 SYSTEM。生成数据组装完即清空。
+            scenePromptOwner = c;
+            c.setExtensionPrompt(SCENE_PROMPT_KEY, prompt, 1, 0, false, 0,
+                () => scenePromptOwner === c && cfg().enabled && cfg().sceneJudgeOn && sceneSiteId() === id);
+        } catch (e) {
+            clearScenePrompt();
+            setStatus("当前酒馆无法注入 NSFW 判断指令，可改用预设标记", C_WARN);
+        }
+    }
+    function bindScenePrompt(c) {
+        const events = c.event_types;
+        const start = events.GENERATION_AFTER_COMMANDS || events.GENERATION_STARTED;
+        if (!start || typeof c.setExtensionPrompt !== "function") return;
+        c.eventSource.on(start, prepareScenePrompt);
+        for (const end of [events.GENERATE_AFTER_DATA, events.GENERATION_STOPPED, events.GENERATION_ENDED]) {
+            if (end) c.eventSource.on(end, clearScenePrompt);
+        }
+    }
     function useLayers() {
         return !!cfg().layered && !inlineMode() && !isLatentSite(cfg().genEndpoint);
     }
@@ -3305,13 +3373,15 @@
         try { return String(text || "").replace(new RegExp("\\s*<" + e2 + "\\s*>[\\s\\S]*?<\\/" + e2 + "\\s*>", "g"), ""); } catch (e) { return String(text || ""); }
     }
 
-    function rememberInject(msg, tag, desc, layers) {
+    function rememberInject(msg, tag, desc, layers, siteId) {
         try {
             if (!msg.extra || typeof msg.extra !== "object") msg.extra = {};
             const envName = templateEnvelope(tag);
             msg.extra.sdg_env = envName || "";
             if (envName) delete msg.extra.sdg_tag; else msg.extra.sdg_tag = String(tag || "");
             msg.extra.sdg_desc = String(desc || "");
+            if (siteId) msg.extra.sdg_latent_site = siteId;
+            else delete msg.extra.sdg_latent_site;
             if (layers && anyLayer(layers)) msg.extra.sdg_layers = cleanLayers(layers);
             else delete msg.extra.sdg_layers;
         } catch (e) {}
@@ -3335,7 +3405,7 @@
     /* 酒馆每个 swipe 的 extra 另存在 msg.swipe_info[swipe_id].extra，切 swipe 时酒馆会用它
        整个覆盖 msg.extra。我们写进 extra 的 sdg_* 必须同步过去，否则切走再切回来，
        注入记录和图库会被一起抹掉（正文里的标记还在，但记录和图没了）。 */
-    const SDG_EXTRA_KEYS = ["sdg_desc", "sdg_tag", "sdg_env", "sdg_layers", "sdg_inline", "sdg_gal", "sdg_images", "sdg_image"];
+    const SDG_EXTRA_KEYS = ["sdg_desc", "sdg_tag", "sdg_env", "sdg_layers", "sdg_latent_site", "sdg_scene_mark", "sdg_inline", "sdg_gal", "sdg_images", "sdg_image"];
     function swipeInfoSlot(msg, make, forceId) {
         if (!msg || !Array.isArray(msg.swipe_info)) return null;
         const id = forceId != null ? Number(forceId) : (Number.isInteger(msg.swipe_id) ? msg.swipe_id : 0);
@@ -3648,7 +3718,7 @@
         return { injected: true, idx, replaced: true };
     }
 
-    function injectDescToMessage(desc, targetIdx, layers) {
+    function injectDescToMessage(desc, targetIdx, layers, siteId) {
         const idx = typeof targetIdx === "number" ? targetIdx : currentIdx;
         if (idx < 0) throw new Error("消息不存在");
         desc = String(desc || "").trim();
@@ -3659,10 +3729,17 @@
         if (!msg) throw new Error("消息不存在");
 
         const tag = buildInjectTag(desc, layers);
-        if (String(msg.mes || "").indexOf(tag) >= 0) return { injected: false, reason: "duplicate", tag: tag };
+        if (String(msg.mes || "").indexOf(tag) >= 0) {
+            if (siteId !== undefined && ((msg.extra?.sdg_latent_site || "") !== siteId || msg.extra?.sdg_desc !== desc)) {
+                rememberInject(msg, tag, desc, layers, siteId);
+                syncSwipeExtra(msg);
+                persistChat("更新本楼生图站点");
+            }
+            return { injected: false, reason: "duplicate", tag: tag };
+        }
 
         msg.mes = String(msg.mes || "").trimEnd() + "\n\n" + tag;
-        rememberInject(msg, tag, desc, layers);
+        rememberInject(msg, tag, desc, layers, siteId);
         syncSwipe(msg);
         persistChat("注入");
         rerenderFloor(idx);
@@ -3690,10 +3767,11 @@
         if (previewFirst) {
             p.desc = previewDescription();
             p.layers = activeLayersForInject();
+            if (p.desc) p.siteId = previewSite(idx);
         }
         if (!p.desc) {
             const rec = injectRecord(msg);
-            if (rec) p = { desc: rec.desc, layers: rec.layers };
+            if (rec) p = { desc: rec.desc, layers: rec.layers, siteId: msg.extra.sdg_latent_site };
         }
         if (!p.desc) throw new Error(previewFirst ? "预览框是空的，先提取一次" : "这层没有提取记录，先提取一次");
 
@@ -3712,7 +3790,8 @@
         if (next === before) return { injected: false, reason: "same", tag: tag, idx: idx, replaced: false };
 
         msg.mes = next;
-        rememberInject(msg, tag, p.desc, p.layers);
+        rememberInject(msg, tag, p.desc, p.layers, p.siteId);
+        if (scenePreview?.target.msg === msg && scenePreview.target.text === before) scenePreview.target.text = next;
         syncSwipe(msg);
         persistChat("重注入");
         rerenderFloor(idx);
@@ -3945,7 +4024,7 @@
         text = extractContentText(text);
         /* 只把正文送给提取模型：剥掉本插件自己注入的生图块（image###…### / 模板块 / <draw>…</draw>，
            那是上一轮的产物不是剧情）和内嵌 base64 图（动辄几万字符，白烧 prefill 还拖慢首字） */
-        text = stripImageTag(text);
+        text = stripImageTag(text).replace(/<!--\s*NSFW\s*-->/gi, "");
         text = text.replace(/!\[[^\]]*\]\(\s*data:image\/[^)]*\)/gi, "");
         text = text.replace(/data:image\/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\r\n]+/g, "");
         /* 取末尾片段，留下的始终是最新剧情 */
@@ -3966,15 +4045,20 @@
     function inlineKey(text) {
         return String(text || "").replace(/[\s\p{P}\p{S}\u200b\ufeff]+/gu, "");
     }
-    function inlineParagraphs(source) {
+    function maskNonStory(source, keepSceneMark = false) {
         const mask = s => s.replace(/[^\r\n]/g, " ");
         let text = source;
         for (const tag of findAllTags(source).reverse()) {
             text = text.slice(0, tag.start) + mask(tag.full) + text.slice(tag.start + tag.full.length);
         }
-        text = text.replace(/<!--[\s\S]*?(?:-->|$)|```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g, mask)
+        text = text.replace(/<!--[\s\S]*?(?:-->|$)|```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$)/g,
+            s => keepSceneMark && /^<!--\s*NSFW\s*-->$/i.test(s) ? s : mask(s))
             .replace(/<(think|thinking|reasoning|analysis|details|summary|script|style|pre|code|textarea|iframe|status(?:bar)?|metadata|svg|table)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, mask)
             .replace(/!\[[^\]]*\]\([^)]*\)|data:image\/[\w.+-]+;base64,[A-Za-z0-9+/=\r\n]+/gi, mask);
+        return text;
+    }
+    function inlineParagraphs(source) {
+        const text = maskNonStory(source);
         const content = Array.from(text.matchAll(/<content(?:\s[^>]*)?>([\s\S]*?)<\/content\s*>/gi));
         const regions = content.length ? content.map(m => [m.index + m[0].indexOf(">") + 1, m[1]]) : [[0, text]];
         const paragraphs = [];
@@ -4051,8 +4135,53 @@
         return scenes.sort((a, b) => a.end - b.end);
     }
 
-    function buildVisionUserPrompt(text, supplement, layerOpts, info, paragraphs) {
-        const c = cfg();
+    // 只认当前回复末尾或正文闭合标签前的标记。忽略旧图、推理、示例和状态栏。
+    // 移走标记后保存本条回复的校验值。重提取可复用，续写、改正文、换回复不能沿用。
+    function sceneStamp(msg) {
+        const body = stripImageTag(msg.mes).trim();
+        let sum = 0;
+        for (let i = 0; i < body.length; i++) sum = (Math.imul(sum, 31) + body.charCodeAt(i)) | 0;
+        return swipeKey(msg) + ":" + body.length + ":" + sum;
+    }
+    function consumeSceneMark(msg, idx) {
+        if (!msg || msg.is_user || msg.is_system) return false;
+        const text = String(msg.mes || "");
+        if (/<!--\s*NSFW\s*-->/i.test(text)) {
+            const masked = maskNonStory(text, true);
+            const mark = /<!--\s*NSFW\s*-->(?=\s*(?:<\/content\s*>\s*)?$)/i.exec(masked);
+            if (mark) {
+                // 以原串坐标精确删除本行，保留正文标点、其他插件的注释和原排版。
+                const before = text.slice(0, mark.index).replace(/(?:\r?\n)?[ \t]*$/, "");
+                const after = text.slice(mark.index + mark[0].length);
+                msg.mes = before + (after.trim() ? after : "");
+                msg.extra ||= {};
+                msg.extra.sdg_scene_mark = sceneStamp(msg);
+                syncSwipe(msg);
+                persistChat("记录本楼场景");
+                hideSceneMark(idx);
+                return true;
+            }
+        }
+        return !!msg.extra?.sdg_scene_mark && msg.extra.sdg_scene_mark === sceneStamp(msg);
+    }
+    // 流式回复可能已把被转义的注释画成文字，只改该文本节点，不重绘整楼。
+    function hideSceneMark(idx) {
+        const el = q('#chat .mes[mesid="' + idx + '"] .mes_text');
+        if (!el || !/<!--\s*NSFW\s*-->/i.test(el.textContent)) return;
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let last = null;
+        while (walker.nextNode()) {
+            const n = walker.currentNode;
+            if (!n.parentElement?.closest("pre,code,textarea,.sdg-slot") && /<!--\s*NSFW\s*-->\s*$/i.test(n.data)) last = n;
+        }
+        if (!last) return;
+        const parent = last.parentElement;
+        last.data = last.data.replace(/<!--\s*NSFW\s*-->\s*$/i, "");
+        if (parent?.tagName === "P" && !parent.textContent.trim() && !parent.children.length) parent.remove();
+    }
+
+    function buildVisionUserPrompt(text, supplement, layerOpts, info, paragraphs, routedSite) {
+        const c = routedSite || cfg();
         let user = "";
         const anchors = String(c.extAnchors || "").trim();
         if (anchors) {
@@ -4060,7 +4189,8 @@
             user += "【角色外貌锚点】\n" + anchors + "\n\n";
         }
         const boundRules = isLatentSite(c.genEndpoint) ? latentRules(c) : null;
-        const rules = String(boundRules?.text ?? c.extRules ?? "").trim();
+        // 自动转到 Latent 时不把 GPT 规则带过去，未绑定专用规则则只用基础整段要求。
+        const rules = String(boundRules?.text ?? (routedSite ? "" : c.extRules) ?? "").trim();
         if (info) {
             info.ruleChars = rules.length;
             info.anchorChars = anchors.length;
@@ -4146,7 +4276,7 @@
         return fetchWithTimeout(url, fetchOptions, Number(c.requestTimeout || 0) * 1000);
     }
 
-    async function callSubAI(text, supplement, layerOpts, responseInfo, paragraphs) {
+    async function callSubAI(text, supplement, layerOpts, responseInfo, paragraphs, routedSite) {
         const c = cfg();
         const vertex = isVertexExt(), tavern = isTavernExt();
         if (vertex) {
@@ -4175,7 +4305,7 @@
             model: c.extModel,
             messages: [
                 { role: "system", content: systemPrompt },
-                { role: "user", content: buildVisionUserPrompt(text, supplement || "", layerOpts, responseInfo, paragraphs) }
+                { role: "user", content: buildVisionUserPrompt(text, supplement || "", layerOpts, responseInfo, paragraphs, routedSite) }
             ],
             temperature: 0.4,
             stream: false
@@ -5079,10 +5209,11 @@
             active: p.id === active
         }));
     }
-    function generationSettings(siteId) {
+    function generationSettings(siteId, requireLatent = false) {
         const c = Object.assign({}, cfg());
         if (siteId !== undefined) {
             const site = getProfiles("gen").find(p => p.id === siteId);
+            if (requireLatent && !isLatentSite(site?.endpoint)) throw new Error("请先选择有效的 Latent 自动切换站点");
             if (!site) throw new Error("生图站已移除，请重新选择");
             applyProfile("gen", site, c);
         }
@@ -5496,8 +5627,8 @@
         return killed;
     }
 
-    async function generateImage(desc, layers, siteId) {
-        const c = generationSettings(siteId);
+    async function generateImage(desc, layers, siteId, requireLatent = false) {
+        const c = generationSettings(siteId, requireLatent);
         const finalPrompt = buildFinalPrompt(desc, layers, c);
         if (!finalPrompt) throw new Error("没有可用的生图提示词");
 
@@ -6552,23 +6683,36 @@
             log("提取看门狗触发，强制解锁");
         }, guardMs);
         let pendingGen = null;
-        const interleave = inlineMode(), layered = useLayers();
-        setStatus(attempt > 0 ? "正在自动重试提取…" : (interleave ? "正在按剧情提取多张插图…" : layered ? "正在分层提取…" : "正在提取…"), C_OK);
+        const interleave = inlineMode(), sceneId = sceneSiteId();
+        const scene = sceneId ? { id: sceneId, base: cfg().genProfileId, endpoint: cfg().genEndpoint, target, siteId: "" } : null;
         const btn = q("#sdg-btn-extract"); if (btn) btn.disabled = true;
         try {
+            if (scene && consumeSceneMark(target.msg, targetIdx)) {
+                scene.siteId = sceneId;
+                target.text = String(target.msg.mes || "");
+                text = target.text;
+            }
+            const moss = scene?.siteId ? generationSettings(scene.siteId, true) : null;
+            const layered = !moss && useLayers();
+            setStatus(attempt > 0 ? "正在自动重试提取…" : (interleave ? "正在按剧情提取多张插图…" : moss ? "正在按 Latent 规则提取…" : layered ? "正在分层提取…" : "正在提取…"), C_OK);
             let layerOpts = null;
             if (layered) {
                 const locks = opts.locks || layerLocks();
                 layerOpts = { prev: prevLayers(targetIdx), locks: locks };
             }
             const responseInfo = {};
-            const source = interleave ? inlineSource(target.msg) : text;
+            const source = interleave ? inlineSource(target.msg) : scene ? inlineParagraphs(text).map(p => p.text).join("\n") : text;
             const paragraphs = interleave ? inlineParagraphs(source) : null;
             if (paragraphs && paragraphs.length < 2) throw new Error("正文穿插至少需要两处可定位的剧情，请先选择楼层底部或换一条回复");
-            const raw = await callSubAI(source, supplement || "", layerOpts, responseInfo, paragraphs);
+            if (scene && !source) throw new Error("请先选择有正文的楼层");
+            const raw = await callSubAI(source, supplement || "", layerOpts, responseInfo, paragraphs, moss);
             if (runId !== extractEpoch) return;
             if (interleave !== inlineMode()) {
                 setStatus("插图位置已切换，已跳过旧模式的提取结果", C_WARN);
+                return;
+            }
+            if (scene ? !sceneUnchanged(scene) : sceneSiteId()) {
+                setStatus("生图站点或自动切换设置已变化，已跳过旧结果", C_WARN);
                 return;
             }
             if (opts.auto && !autoTargetMatches(target)) {
@@ -6581,6 +6725,17 @@
             }
             currentIdx = targetIdx;
 
+            if (scene) {
+                if (responseInfo.outputLimited) {
+                    layersFresh = false;
+                    setPreview("");
+                    const reason = "场景提取被接口截断，未注入或生图";
+                    setStatus(reason, C_WARN);
+                    if (opts.auto) toast(reason, null);
+                    return;
+                }
+                responseInfo.sceneName = moss ? "Latent · MOSS" : activeProfile("gen").name || "日常站点";
+            }
             let desc = raw, layers = null, batch = null;
             if (interleave) {
                 if (responseInfo.outputLimited) throw new Error("正文穿插结果被接口截断，未注入或生图");
@@ -6621,7 +6776,7 @@
                 responseInfo.references = LAYERS.filter(l => layerOpts.prev[l] &&
                     (layerOpts.locks[l] || LAYER_INHERIT[l])).map(l => LAYER_LABEL[l]);
             }
-            setPreview(desc, responseInfo, batch);
+            setPreview(desc, responseInfo, batch, scene);
             if (responseInfo.outputLimited) {
                 const warning = "提取接口已达到输出上限，当前显示已返回的部分内容。";
                 setStatus(warning, C_WARN);
@@ -6637,7 +6792,7 @@
                 let slots;
                 if (shouldInject) {
                     try {
-                        const r = batch ? injectInline(batch) : injectDescToMessage(desc, targetIdx, layers);
+                        const r = batch ? injectInline(batch) : injectDescToMessage(desc, targetIdx, layers, scene?.siteId);
                         slots = r.slots;
                         target.text = String(target.msg && target.msg.mes || "");
                         promptReady = !!(r.injected || r.reason === "duplicate");
@@ -6670,7 +6825,11 @@
                             setStatus("未能确认提示词已保存到当前聊天，已暂停自动生图", C_WARN);
                             return;
                         }
-                        pendingGen = { idx: targetIdx, desc: desc, layers: layers, slots };
+                        if (scene && !sceneUnchanged(scene)) {
+                            setStatus("生图站点或自动切换设置已变化，已暂停生图", C_WARN);
+                            return;
+                        }
+                        pendingGen = { idx: targetIdx, desc: desc, layers: layers, slots, siteId: scene?.siteId };
                     }
                     else setStatus("提示词未能注入楼层，已跳过自动生图", C_ERR);
                 }
@@ -6703,13 +6862,13 @@
            白烧一次提取。两件事都在这儿一并解决。 */
         if (pendingGen) {
             if (pendingGen.slots) return queueInlineImages(target, pendingGen.slots, true);
-            try { await generateForFloor(pendingGen.idx, pendingGen.desc, undefined, pendingGen.layers); }
+            try { await generateForFloor(pendingGen.idx, pendingGen.desc, undefined, pendingGen.layers, pendingGen.siteId); }
             catch (eGen) { /* generateForFloor 内部已经提示过了 */ }
         }
     }
 
     /* 给某楼的某个标记槽生图；slot 缺省 = 最后一个标记；正文没标记时 desc 必填，图挂在楼尾 */
-    async function generateForFloor(idx, desc, slot, layers) {
+    async function generateForFloor(idx, desc, slot, layers, selectedSite) {
         const msg = (ctx().chat || [])[idx];
         const tags = msg ? findAllTags(msg.mes) : [];
         if (typeof slot !== "number" || slot < 0) slot = tags.length ? tags.length - 1 : 0;
@@ -6726,7 +6885,12 @@
         const savedTag = (msg && msg.extra && msg.extra.sdg_tag) || (rec ? buildInjectTag(rec.desc, rec.layers) : "");
         const recordMatches = rec && (samePrompt(desc, rec.desc) || (!explicitDesc && tags[slot] && savedTag &&
             findAllTags(savedTag).some(function (tag) { return samePrompt(tag.full, tags[slot].full); })));
-        if (isLatentSite(cfg().genEndpoint)) {
+        // 自动识别只针对这一幅。重画只认当前回复、当前标记的记录，不解析正文中的站点名。
+        const binding = msg && tags[slot] ? galleryBindings(msg, tags)[slot] : null;
+        const stored = binding && galRead(msg)[swipeKey(msg)]?.[binding.slot];
+        const savedSite = recordMatches ? msg.extra?.sdg_latent_site : !explicitDesc && stored?.latentSite;
+        const siteId = selectedSite ?? (savedSite && !inline && sceneSiteId() ? savedSite : "");
+        if (siteId || isLatentSite(cfg().genEndpoint)) {
             // 自定义注入模板可能给楼层加上分层标签或前后缀，重画只拿保存的原描述。
             if (!explicitDesc && !inline && recordMatches) desc = rec.desc;
             layers = null;
@@ -6734,7 +6898,6 @@
         if (!desc) throw new Error("没有可用的生图描述");
         if (idx >= 0 && !inlinePreview) currentIdx = idx;
 
-        const binding = msg && tags[slot] ? galleryBindings(msg, tags)[slot] : null;
         const storageSlot = binding ? binding.slot : slot;
         const key = idx + ":" + swipeKey(msg) + ":" + storageSlot;
         if (Object.keys(genBusy).length) { setStatus("已有图片正在生成，请完成后再操作", C_WARN); return ""; }
@@ -6747,7 +6910,8 @@
         const t0 = Date.now();
         try {
             assertChatImageBudget(ctx().chat);
-            const result = await generateImage(desc, layers);
+            if (siteId && siteId !== sceneSiteId()) throw new Error("Latent 自动切换站点已变化，请重新提取");
+            const result = await generateImage(desc, layers, siteId || undefined, !!siteId);
             const image = result.image;
             let chatSaved = false;
             if (msg) {
@@ -6766,11 +6930,14 @@
                     return image;
                 }
                 setImage(msg, slot, image, swipeAtStart, binding);
+                const entry = galRead(msg)[swipeAtStart]?.[storageSlot];
+                if (entry && siteId) entry.latentSite = siteId;
+                else if (entry && selectedSite === "") delete entry.latentSite;
                 const movedSwipe = swipeAtStart && swipeKey(msg) !== swipeAtStart;
                 const origin = movedSwipe ? swipeInfoSlot(msg, true, swipeAtStart) : null;
                 const recordTarget = movedSwipe ? (origin ? { extra: origin.extra } : null) : msg;
                 if (recordTarget && !injectRecord(recordTarget)) {
-                    rememberInject(recordTarget, tags[slot] ? tags[slot].full : buildInjectTag(desc, layers), desc, layers || null);
+                    rememberInject(recordTarget, tags[slot] ? tags[slot].full : buildInjectTag(desc, layers), desc, layers || null, siteId);
                 }
                 if (movedSwipe) syncSwipeExtraFor(msg, swipeAtStart);
                 else syncSwipeExtra(msg);
@@ -6923,6 +7090,7 @@
        按聊天 / 消息对象 / swipe 记住正文；弱引用随聊天释放，不写入聊天存档。 */
     const autoReceivedInputs = new WeakMap();
     function onMsgReceived(idx) {
+        clearScenePrompt();
         if (!cfg().enabled) return;
         try {
             const chat = ctx().chat || [];
@@ -6944,11 +7112,13 @@
                自动提取开着时按她要的流程走：剥掉模型自带的标记，回到「副AI提取 → 注入出框 → 生图」，
                不然重roll出来的新楼自己带着框、还跳过提取直接生图。
                自动提取关着、或剥不干净时保留老行为：模型写的标记直接逐个生图。 */
+            const marked = sceneSiteId() && consumeSceneMark(msg, i);
+            if (!String(msg.mes || "").trim()) return;
             const tags = findAllTags(msg.mes);
             const stripped = cfg().autoExtract ? stripImageTag(msg.mes) : msg.mes;
             const inputKey = swipeKey(msg) + (cfg().autoExtract ? ":extract" : ":markers");
             const normalized = cfg().autoExtract && inlineRecords(msg).length ? stripImageTag(inlineSource(msg)) : stripped;
-            const inputText = String(normalized || "").trim() || String(msg.mes || "").trim();
+            const inputText = (marked ? "1:" : "0:") + (String(normalized || "").trim() || String(msg.mes || "").trim());
             let messages = autoReceivedInputs.get(chat);
             if (!messages) { messages = new WeakMap(); autoReceivedInputs.set(chat, messages); }
             let inputs = messages.get(msg);
@@ -6988,7 +7158,7 @@
                             }
                             const binding = galleryBindings(msg, tags)[s];
                             if (getImage(msg, binding.slot)) continue;
-                            try { await generateForFloor(i, tags[s].inner, s); } catch (e) {}
+                            try { await generateForFloor(i, tags[s].inner, s, null, marked ? sceneSiteId() : undefined); } catch (e) {}
                         }
                     })();
                     return;
@@ -7052,6 +7222,7 @@
             if (idx < 0) { setStatus("未找到 AI 消息", C_ERR); return; }
             const msg = ctx().chat[idx];
             if (!msg) { setStatus("消息不存在", C_ERR); return; }
+            if (sceneSiteId() && consumeSceneMark(msg, idx)) { setStatus("本楼使用 Latent 整段提取，不支持单层重摇", C_WARN); return; }
             const tmp = {};
             LAYERS.forEach(function (l) { tmp[l] = (l !== layer); });
             currentIdx = idx;
@@ -7093,7 +7264,8 @@
         if (currentIdx < 0) { setStatus("没有目标楼层，先提取一次", C_ERR); return; }
         try {
             const desc = previewDescription();
-            const result = injectDescToMessage(desc, currentIdx, activeLayersForInject());
+            const result = injectDescToMessage(desc, currentIdx, activeLayersForInject(), previewSite(currentIdx));
+            if (scenePreview) scenePreview.target.text = String(scenePreview.target.msg.mes || "");
             if (result && result.injected) setStatus("已注入 ✓", C_OK);
             else setStatus("已存在相同注入，跳过", C_OK);
         } catch (e) { console.error(LOG, e); setStatus("注入失败: " + e.message, C_ERR); }
@@ -7124,7 +7296,10 @@
         try {
             let idx = currentIdx;
             if (idx < 0) idx = lastAiIdx();
-            await generateForFloor(idx, desc, undefined, activeLayersForInject());
+            let siteId;
+            try { siteId = previewSite(idx); }
+            catch (e) { setStatus(e.message, C_WARN); return; }
+            await generateForFloor(idx, desc, undefined, activeLayersForInject(), siteId);
         } catch (e) { /* 已提示 */ }
     }
     async function onRegenFloor(idx, inlineOnly = false) {
@@ -7402,6 +7577,7 @@
             "提取时预览　" + info.previewChars + " 字符"
         ];
         if (info.omittedChars) rows.push("正文前部已省略 " + info.omittedChars + " 字符");
+        if (info.sceneName) rows.push("本次生图　" + info.sceneName);
         if (info.inputTokens != null || info.outputTokens != null) {
             rows.push("Token　输入 " + (info.inputTokens ?? "未知") + " · 输出 " + (info.outputTokens ?? "未知"));
         }
@@ -7647,6 +7823,15 @@
                         '<option value="bottom">楼层底部</option>' +
                         '<option value="inline"' + (inlineMode() ? " selected" : "") + '>正文穿插</option></select>') +
                     '<div class="sdg-hint" id="sdg-inline-hint"' + (inlineMode() ? "" : ' style="display:none !important"') + '>每轮 2–4 张，沿用下方自动化开关。暂停分层提取。</div>' +
+                    chk("sdg-auto-latent", "autoLatentSite", "自动切换 Latent") +
+                    '<select id="sdg-scene-site" aria-label="自动切换的 Latent 站点" style="display:none !important"></select>' +
+                    chk("sdg-nsfw-judge", "sceneJudgeOn", "NSFW 判断") +
+                    '<div class="sdg-hint" id="sdg-scene-hint" style="display:none !important"></div>' +
+                    '<details class="sdg-anchor-guide" id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
+                        expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 4, "留空使用默认规则")) +
+                        '<div class="sdg-hint">画室会附上标记格式，无需在规则里重复填写。</div>' +
+                        '<div class="sdg-btns"><button type="button" id="sdg-scene-reset">' + glyph("reroll") + '恢复默认</button></div>' +
+                    '</details>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
                     chk("sdg-auto-inject", "autoInject", "提取后自动注入") +
                     chk("sdg-auto-generate", "autoGenerate", "注入后自动生图") +
@@ -7674,6 +7859,7 @@
                         expandableTextArea("sdg-preview", "提取结果",
                             '<textarea id="sdg-preview" aria-label="提取结果" placeholder="提取出的生图描述（可手改后注入 / 生图）"></textarea>') +
                         '<div class="sdg-hint" id="sdg-latent-count"></div>' +
+                        '<div class="sdg-hint" id="sdg-scene-preview" style="display:none !important"></div>' +
                         '<div class="sdg-hint" id="sdg-inline-preview-hint" style="display:none !important">手动注入和生图作用于整组，已有图片会跳过。</div>' +
                         '<div class="sdg-btns sdg-main-btns">' +
                             '<button type="button" id="sdg-btn-extract" class="sdg-primary">' + glyph("ext") + '提取</button>' +
@@ -7888,8 +8074,33 @@
             if (inlinePreview) setPreview("");
             setCss(q("#sdg-inline-hint"), "display", inlineMode() ? "" : "none");
             refreshLayerToggle();
+            refreshSceneUI();
             if (isLatentSite(cfg().genEndpoint)) refreshLatentBindingHint();
             setStatus(inlineMode() ? "正文穿插 · 下次提取按剧情选择 2–4 张单幅图" : "插图位置 · 楼层底部", C_OK);
+        });
+        q("#sdg-auto-latent").addEventListener("change", function (ev) {
+            const first = getProfiles("gen").find(p => isLatentSite(p.endpoint));
+            if (ev.target.checked && !first) {
+                ev.target.checked = false;
+                setStatus("请先在生图站点中添加并配置 Latent", C_WARN);
+                toast("请先在生图站点中添加并配置 Latent", null);
+                return;
+            }
+            save("autoLatentSite", ev.target.checked ? first.id : "");
+            clearRetry();
+            refreshSceneUI();
+        });
+        q("#sdg-scene-site").addEventListener("change", function (ev) {
+            save("autoLatentSite", ev.target.value);
+            clearRetry();
+            refreshSceneUI();
+        });
+        bindChk("#sdg-nsfw-judge", "sceneJudgeOn", refreshSceneUI);
+        q("#sdg-scene-rule").addEventListener("input", function (ev) { save("sceneJudgeRule", ev.target.value); });
+        q("#sdg-scene-reset").addEventListener("click", function () {
+            saveCritical("sceneJudgeRule", DEFAULT_SCENE_RULE);
+            q("#sdg-scene-rule").value = DEFAULT_SCENE_RULE;
+            setStatus("已恢复 NSFW 默认判断规则", C_OK);
         });
         bindChk("#sdg-auto-extract", "autoExtract");
         bindChk("#sdg-auto-inject", "autoInject");
@@ -7922,6 +8133,7 @@
         numField("#sdg-gen-timeout", "genTimeout", 300, 30, null, null);
         const powerChanged = function (enabled) {
             if (!enabled) onStop();
+            refreshSceneUI();
             syncToggles();
             syncDrawer();
         };
@@ -8104,8 +8316,41 @@
         layers.closest("label").title = inlineMode() ? "正文穿插按图提取" : latent ? "MOSS 只使用整段提取" : "分层提取";
         setCss(q("#sdg-layers-wrap"), "display", layers.checked ? "" : "none");
     }
+    function refreshSceneUI() {
+        const toggle = q("#sdg-auto-latent"), picker = q("#sdg-scene-site"), hint = q("#sdg-scene-hint");
+        if (!toggle) return;
+        const judge = q("#sdg-nsfw-judge"), s = cfg(), c = ctx();
+        const id = cfg().autoLatentSite;
+        const sites = getProfiles("gen").filter(p => isLatentSite(p.endpoint));
+        const selected = sites.find(p => p.id === id);
+        const supported = typeof c.setExtensionPrompt === "function" && c.eventSource &&
+            (c.event_types?.GENERATION_AFTER_COMMANDS || c.event_types?.GENERATION_STARTED);
+        const usable = !!sceneSiteId() && !!selected;
+        if (!usable || !s.sceneJudgeOn || !supported) clearScenePrompt();
+        judge.checked = !!s.sceneJudgeOn;
+        judge.disabled = !usable || !supported;
+        setCss(judge.closest("label"), "display", id && !inlineMode() && !isLatentSite(s.genEndpoint) ? "" : "none");
+        setCss(q("#sdg-scene-rule-box"), "display", usable && supported && judge.checked ? "" : "none");
+        toggle.checked = !!id;
+        toggle.disabled = !id && (inlineMode() || isLatentSite(cfg().genEndpoint));
+        picker.replaceChildren();
+        for (const p of sites) picker.add(new Option(p.name || "Latent", p.id));
+        picker.value = id;
+        setCss(picker, "display", id && (sites.length > 1 || (!selected && sites.length)) ? "" : "none");
+        const note = inlineMode() ? "仅楼层底部单图可用，正文穿插时暂停。" :
+            isLatentSite(cfg().genEndpoint) ? "当前已选 Latent，切回日常生图站点后可自动切换。" :
+            !id ? "" : !selected ? "关联站点已移除，请重新选择或关闭自动切换。" :
+            !s.enabled ? "画室已关闭，暂停判断和自动切换。" :
+            !selected.key ? "请先在 Latent 站点中填写 Key。" :
+            !supported ? "当前酒馆不支持自动注入，可在预设中约定末尾标记 <!--NSFW-->。" :
+            !judge.checked ? "不注入判断指令。仍识别回复末尾的 <!--NSFW-->，无标记用当前站点。" :
+            "主模型随正文判断。带标记的楼层用 Latent，其余用当前站点。";
+        hint.textContent = note;
+        setCss(hint, "display", note ? "" : "none");
+    }
     function refreshLatentUI(latent) {
         const c = cfg();
+        refreshSceneUI();
         refreshLayerToggle();
         setCss(q("#sdg-latent-count"), "display", latent ? "" : "none");
         setCss(q("#sdg-latent-help"), "display", latent ? "" : "none");
@@ -8441,6 +8686,7 @@
     function bindEvents() {
         const c = ctx();
         if (c.eventSource && c.event_types) {
+            bindScenePrompt(c);
             c.eventSource.on(c.event_types.MESSAGE_RECEIVED, onMsgReceived);
             /* 酒馆里新建 / 改 / 删了连接档案：面板上的「酒馆连接」下拉跟着更新 */
             [c.event_types.CONNECTION_PROFILE_CREATED, c.event_types.CONNECTION_PROFILE_UPDATED, c.event_types.CONNECTION_PROFILE_DELETED].forEach(function (name) {
@@ -8494,6 +8740,7 @@
             });
             if (c.event_types.CHAT_CHANGED) {
                 c.eventSource.on(c.event_types.CHAT_CHANGED, function () {
+                    clearScenePrompt();
                     /* 先按当前卡的绑定切换预设，出错也不能耽误下面的清理。 */
                     try { cardBindOnOpen(); } catch (e) { log("角色绑定切换出错:", e && e.message); }
                     currentIdx = -1; layersFresh = false;

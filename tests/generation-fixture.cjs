@@ -9,7 +9,7 @@ const message = (text = 'A woman enters the office.') => ({
     is_user: false, mes: text, extra: {}, swipe_id: 0, swipes: [text], swipe_info: [{ extra: {} }],
 });
 
-function fixture(t, overrides = {}) {
+function fixture(t, overrides = {}, beforeLoad) {
     const dom = new JSDOM('<!doctype html><body><div id="extensions_settings"></div><div id="chat"><div class="mes" mesid="0"><div class="mes_text"></div><div class="mes_buttons"></div></div></div><textarea id="send_textarea"></textarea></body>', {
         url: 'https://tavern.test/', runScripts: 'outside-only',
         virtualConsole: new VirtualConsole().on('jsdomError', error => { throw error; }),
@@ -67,6 +67,7 @@ function fixture(t, overrides = {}) {
         calls.push(call);
         return answer(call);
     };
+    beforeLoad?.(ctx, w);
     w.eval(source);
     const [initId, init] = timers.entries().next().value;
     timers.delete(initId); init.fn();
@@ -83,7 +84,7 @@ function fixture(t, overrides = {}) {
         }
         assert.fail('automatic generation did not settle');
     };
-    const emit = (name = 'received', idx = 0) => { for (const handler of handlers.get(name) || []) handler(idx); };
+    const emit = (name = 'received', idx = 0, ...args) => { for (const handler of handlers.get(name) || []) handler(idx, ...args); };
     return {
         w, ctx, settings, calls, response, chatResponse, debug: w.__sdgDebug, pump, settle, emit,
         respond(fn) { answer = fn; },
