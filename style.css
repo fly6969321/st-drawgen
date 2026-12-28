@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.77 */
+/* 咕叽画室 · DrawGen v1.8.78 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -421,6 +421,7 @@
     content: "" !important; display: inline-block !important; width: 5px !important; height: 5px !important; margin: 0 7px 2px 1px !important;
     border-radius: 50% !important; background: currentColor !important;
 }
+#sdg-panel #sdg-inline-picker { min-width: 0 !important; max-width: 100% !important; margin-bottom: 6px !important; text-overflow: ellipsis !important; }
 #sdg-panel #sdg-preview {
     width: 100% !important;
     min-height: 82px !important;
@@ -686,7 +687,7 @@
 /* align-items:end → 格子里的输入框一律贴底对齐，标签换几行都不会把输入框顶歪 */
 .sdg-grid2 { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 8px !important; align-items: end !important; }
 #sdg-latent-params { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) !important; }
-#sdg-latent-hint, #sdg-latent-style-hint, #sdg-latent-count { margin-top: 6px !important; line-height: 1.5 !important; overflow-wrap: anywhere !important; }
+#sdg-inline-hint, #sdg-inline-preview-hint, #sdg-latent-hint, #sdg-latent-style-hint, #sdg-latent-count { margin-top: 6px !important; line-height: 1.5 !important; overflow-wrap: anywhere !important; }
 #sdg-latent-count { text-align: right !important; font-variant-numeric: tabular-nums !important; }
 #sdg-panel #sdg-layered:disabled { opacity: 0.5 !important; cursor: default !important; }
 #sdg-panel #sdg-gen-model-sel:disabled { background-image: none !important; opacity: 1 !important; }
