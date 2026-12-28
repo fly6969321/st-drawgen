@@ -9,6 +9,10 @@ const profiles = JSON.stringify([daily,moss]);
 const layers = '<camera>Wide.</camera><env>Hall.</env><mood>Sun.</mood><chars>Two adults.</chars><outfit>Coats.</outfit><pose>Both stand.</pose>';
 
 const mark = '<!--NSFW-->';
+const sceneRule = `【场景识别】
+根据本轮正文实际发生的剧情判断当前场景类型。
+若当前处于明确的性行为场景，在回复末尾额外输出隐藏标记 <!--NSFW-->。
+普通暧昧、拥抱、接吻、日常裸露、事后温存以及相关回忆或谈论均不添加标记。`;
 function tagged(text='雨声渐近。') { return message(text+'\n'+mark); }
 function setup(t, overrides = {}, mode='standard') {
     const prompts = [];
@@ -271,7 +275,8 @@ test('主模型每轮只收到一条判断提示，生成数据就绪、停止�
         const p=f.prompts.at(-1);
         assert.equal(f.prompts.length,i+1);
         assert.match(f.current(),/明确成年/);
-        assert.match(f.current(),/亲吻/);
+        assert.equal(f.el('scene-rule').value,sceneRule);
+        assert.equal(f.current(),sceneRule+'\n仅限明确成年的参与者。');
         assert.equal(f.current().split(mark).length,2);
         assert.doesNotMatch(f.current(),/lat_sk_|规则甲|规则乙|https:|Ink/);
         assert.deepEqual([p.position,p.depth,p.scan,p.role],[1,0,false,0]);
@@ -335,7 +340,35 @@ test('关掉 NSFW 判断后不注入，仍支持预设标记，完全关闭后�
     assert.equal(f.current(),'');
     assert.equal(f.el('nsfw-judge').checked,false);
 });
-test('判断规则可编辑和恢复，固定格式独立于用户规则，旧版酒馆使用生成开始事件',t=>{
+test('升级旧默认规则时保留关闭状态，重新开启后和清空输入时使用内置场景识别',t=>{
+    const old='仅当本轮剧情中明确成年的角色正在发生性行为时标记为 NSFW。若已转场，以最新场景为准。暧昧、拥抱、亲吻、同床、日常更衣、事后相处、谈论、回忆或想象均不标记。';
+    const f=setup(t,{sceneJudgeRule:old,sceneJudgeOn:false});
+    assert.equal(f.settings.sceneJudgeRule,sceneRule);
+    assert.equal(f.el('scene-rule').value,sceneRule);
+    f.start();
+    assert.equal(f.current(),'');
+    f.el('nsfw-judge').click();
+    f.start();
+    assert.equal(f.current(),sceneRule+'\n仅限明确成年的参与者。');
+    f.emit('end');
+    f.el('scene-rule').value='   ';
+    f.el('scene-rule').dispatchEvent(new f.w.Event('input'));
+    f.start();
+    assert.equal(f.current(),sceneRule+'\n仅限明确成年的参与者。');
+});
+test('升级后保留自定义完整规则，已有标记不重复补充，恢复默认可切回场景识别',t=>{
+    const custom='按当前剧情判断。符合条件在末尾写 <!--NSFW-->。';
+    const f=setup(t,{sceneJudgeRule:custom});
+    assert.equal(f.el('scene-rule').value,custom);
+    f.start();
+    assert.equal(f.current(),custom+'\n仅限明确成年的参与者。');
+    f.emit('end');
+    f.el('scene-reset').click();
+    assert.equal(f.el('scene-rule').value,sceneRule);
+    f.start();
+    assert.equal(f.current(),sceneRule+'\n仅限明确成年的参与者。');
+});
+test('旧版酒馆使用生成开始事件，自定义规则只写条件时补一次标记格式',t=>{
     const f=setup(t,{},'legacy');
     const initial=f.el('scene-rule').value;
     f.el('scene-rule').value='本楼自定义条件';

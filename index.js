@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.82
+ *  咕叽画室 · DrawGen v1.8.83
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.82";
+    const VERSION = "1.8.83";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -194,7 +194,13 @@
         "5. 这些角色锚点只用于校准已出场角色的外貌，不用于凭空增加角色。"
     ].join("\n");
 
-    const DEFAULT_SCENE_RULE = "仅当本轮剧情中明确成年的角色正在发生性行为时标记为 NSFW。若已转场，以最新场景为准。暧昧、拥抱、亲吻、同床、日常更衣、事后相处、谈论、回忆或想象均不标记。";
+    const SCENE_RULE_182 = "仅当本轮剧情中明确成年的角色正在发生性行为时标记为 NSFW。若已转场，以最新场景为准。暧昧、拥抱、亲吻、同床、日常更衣、事后相处、谈论、回忆或想象均不标记。";
+    const DEFAULT_SCENE_RULE = [
+        "【场景识别】",
+        "根据本轮正文实际发生的剧情判断当前场景类型。",
+        "若当前处于明确的性行为场景，在回复末尾额外输出隐藏标记 <!--NSFW-->。",
+        "普通暧昧、拥抱、接吻、日常裸露、事后温存以及相关回忆或谈论均不添加标记。"
+    ].join("\n");
     const DEFAULTS = {
         enabled: true,
         theme: "night",             // day | night
@@ -1477,6 +1483,8 @@
             for (const [k, v] of Object.entries(DEFAULTS)) {
                 if (st[k] === undefined) st[k] = (v && typeof v === "object") ? Object.assign({}, v) : v;
             }
+            // 仅升级未修改的旧默认规则，保留用户编辑的内容和开关状态。
+            if (st.sceneJudgeRule === SCENE_RULE_182) save("sceneJudgeRule", DEFAULT_SCENE_RULE);
             if (!st.layerLocks || typeof st.layerLocks !== "object") st.layerLocks = {};
             /* 1.8.25：画风的「风格词 / 后缀词」两格并成一张模板；改之前的画风列表原样留一份在 stylesJsonV1 */
             if (!st.sdgStyleOneBox1825) {
@@ -3239,11 +3247,15 @@
         const c = ctx();
         if (typeof c.setExtensionPrompt !== "function" ||
             !getProfiles("gen").some(p => p.id === id && isLatentSite(p.endpoint))) return;
-        const prompt = [
-            "【本轮插图标记】正常撰写剧情，不因标记改变内容。只判断本轮，不沿用历史标记。",
-            String(s.sceneJudgeRule || "").trim() || DEFAULT_SCENE_RULE,
-            "仅限明确成年的参与者。符合 NSFW 条件时，在整条回复的最后一行单独写 <!--NSFW-->，其余情况不加标记。不要解释判断。"
-        ].join("\n");
+        const rule = String(s.sceneJudgeRule || "").trim() || DEFAULT_SCENE_RULE;
+        // 完整提示词已包含标记。兼容旧版只填写判断条件的自定义规则。
+        const prompt = /<!--\s*NSFW\s*-->/i.test(rule)
+            ? rule + "\n仅限明确成年的参与者。"
+            : [
+                "【本轮插图标记】正常撰写剧情，不因标记改变内容。只判断本轮，不沿用历史标记。",
+                rule,
+                "仅限明确成年的参与者。符合 NSFW 条件时，在整条回复的最后一行单独写 <!--NSFW-->，其余情况不加标记。不要解释判断。"
+            ].join("\n");
         try {
             // IN_CHAT，深度 0，关闭世界书扫描，角色 SYSTEM。生成数据组装完即清空。
             scenePromptOwner = c;
@@ -7828,8 +7840,8 @@
                     chk("sdg-nsfw-judge", "sceneJudgeOn", "NSFW 判断") +
                     '<div class="sdg-hint" id="sdg-scene-hint" style="display:none !important"></div>' +
                     '<details class="sdg-anchor-guide" id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
-                        expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 4, "留空使用默认规则")) +
-                        '<div class="sdg-hint">画室会附上标记格式，无需在规则里重复填写。</div>' +
+                        expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 10, "留空使用默认规则")) +
+                        '<div class="sdg-hint">仅限明确成年的角色。自定义规则未写标记时，画室会自动补上格式。</div>' +
                         '<div class="sdg-btns"><button type="button" id="sdg-scene-reset">' + glyph("reroll") + '恢复默认</button></div>' +
                     '</details>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
