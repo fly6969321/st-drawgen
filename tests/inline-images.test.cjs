@@ -116,6 +116,54 @@ test('原文没有换行时按完整句末定位，正文没有被重写',async 
     assert.equal(f.msg.mes.replace(/\n\nimage###.*?###\n\n/g,''),prose.join(''));
 });
 
+test('穿插遇到美化拆开的问号、后引号和句号，图片始终在完整段落之后', async t=>{
+    const lines=['他问：“是谁先占了谁的地方？”','她碰了碰纽扣。','“是我留的。”'];
+    const f=studio(t,{},lines);
+    const first='<p>他问：<q><span>“是谁先占了谁的地方</span><span>？</span>”</q></p>';
+    const second='<p><em>她碰了碰纽扣</em><span>。</span></p>';
+    f.root.innerHTML=first+second+'<p>'+lines[2]+'</p>';
+    f.reply([shot(1,'A question.','谁的地方'),shot(2,'A button.','纽扣')]);
+    f.emit(); await f.settle();
+    const expected=lines[0]+'[0]'+lines[1]+'[1]'+lines[2];
+    assert.equal(f.msg.mes,[lines[0],'image###A question.###',lines[1],'image###A button.###',lines[2]].join('\n\n'));
+    assert.equal(f.layout(),expected);
+    assert.equal(f.root.querySelectorAll('p + .sdg-slot').length,2);
+    assert.equal(f.root.querySelector('p').outerHTML,first);
+    f.debug.renderFloorImage(0);
+    assert.equal(f.layout(),expected);
+    f.root.innerHTML=f.msg.mes.split('\n\n').map(s=>'<p>'+s+'</p>').join('');
+    f.debug.renderFloorImage(0);
+    assert.equal(f.layout(),expected);
+    assert.equal(f.generation().length,2);
+});
+
+test('穿插跨过行内空白和连续标点，保留下一行开头的引号和省略号', async t=>{
+    const f=studio(t,{autoGenerate:false},['**「听见了吗……？」**','轻轻点头。','……“好。”']);
+    f.root.innerHTML='<p><strong>「听见了吗\u200b<span>…</span>&nbsp;<i>…？</i>」</strong><br>轻轻点头 \n <span>。</span><br>……“好。”</p>';
+    f.reply([shot(1,'A whisper.','听见了吗'),shot(2,'A nod.','轻轻点头')]);
+    f.emit(); await f.settle();
+    assert.equal(f.layout().replace(/\u200b/g,''),'「听见了吗……？」[0]轻轻点头。[1]……“好。”');
+    assert.equal(f.root.querySelectorAll('strong .sdg-slot').length,0);
+});
+
+test('无换行的正文在连续收尾标点之后拆句，不拆掉右括号或带走下句开头的引号',async t=>{
+    const original='【他问：“真的？！”】“是的。”她笑了。';
+    const f=studio(t,{autoGenerate:false},[original]);
+    f.reply([shot(1,'He asks.','他问'),shot(2,'She answers.','是的')]);
+    f.emit();await f.settle();
+    assert.equal(f.msg.mes,'【他问：“真的？！”】\n\nimage###He asks.###\n\n“是的。”\n\nimage###She answers.###\n\n她笑了。');
+    assert.equal(f.layout(),'【他问：“真的？！”】[0]“是的。”[1]她笑了。');
+});
+
+test('中英文标点替换和引号末尾的空白不把折叠条留在对白样式中',async t=>{
+    const f=studio(t,{autoGenerate:false},['"看到了吗?"','她点了点头。','“……走吧。”']);
+    f.root.innerHTML='<p><q>“看到了吗<span>？</span>”\u200b<!--end--></q>\n</p><p>她点了点头<span>。</span>\n</p><p>“……走吧。”</p>';
+    f.reply([shot(1,'A question.','看到了吗'),shot(2,'A nod.','点了点头')]);
+    f.emit();await f.settle();
+    assert.equal(f.layout().replace(/\u200b/g,''),'“看到了吗？”[0]她点了点头。[1]“……走吧。”');
+    assert.equal(f.root.querySelectorAll('p + .sdg-slot').length,2);
+});
+
 test('重复原文以指定段号定位，第二处不会落在第一处',async t=>{
     const f=studio(t,{autoGenerate:false},[prose[0],prose[0],prose[2]]);
     f.reply([shot(2,'Rain.',prose[0]),shot(3)]);

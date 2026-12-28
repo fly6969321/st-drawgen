@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.78
+ *  咕叽画室 · DrawGen v1.8.79
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.78";
+    const VERSION = "1.8.79";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -3954,7 +3954,7 @@
         if (paragraphs.length === 1) {
             const p = paragraphs[0], start = p.end - p.text.length;
             if (source.slice(start, p.end) === p.text && !/[*_~<>]/.test(p.text)) {
-                const pieces = p.text.match(/[^。！？!?]+[。！？!?]+[”’」』"）]*|[^。！？!?]+$/g);
+                const pieces = p.text.match(/[^。！？!?]+[。！？!?]+[\p{Pe}\p{Pf}"']*|[^。！？!?]+$/gu);
                 if (pieces && pieces.length > 1 && pieces.join("") === p.text) {
                     let offset = start, segment = "";
                     paragraphs.length = 0;
@@ -6118,6 +6118,40 @@
         return true;
     }
 
+    /* 段落匹配忽略标点，插图位置却必须包括原文的句末符号。美化、流式输出可能把
+       它们拆到多个节点。只沿本段匹配原有的尾缀，不取走下一句的引号或省略号。 */
+    function inlineDomEnd(hit, left, text) {
+        const fold = s => s.normalize("NFKC").replace(/”/g, '"').replace(/’/g, "'");
+        let tail = fold(text.match(/[\s\p{P}\p{S}\u200b\ufeff]+$/u)?.[0] || "");
+        const block = hit.parentElement.closest("p,div,li,blockquote,section,article,h1,h2,h3,h4,h5,h6");
+        const scan = document.createTreeWalker(block || hit.parentElement, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+        scan.currentNode = hit;
+        let point;
+        do {
+            const node = scan.currentNode;
+            if (node.nodeType === 1) {
+                if (node.matches("br,hr,p,div,li,blockquote,section,article,.sdg-slot,script,style,pre,code,textarea,details,summary,[hidden]")) break;
+                continue;
+            }
+            let off = 0;
+            for (const ch of node.data) {
+                off += ch.length;
+                if (left > 0) {
+                    left -= inlineKey(ch).length;
+                    if (left > 0) continue;
+                } else {
+                    if (/[\s\u200b\ufeff]/.test(ch)) continue;
+                    const mark = fold(ch), pos = tail.indexOf(mark);
+                    if (pos < 0) return point;
+                    tail = tail.slice(pos + mark.length);
+                }
+                point = { node, off };
+                if (!tail) return point;
+            }
+        } while (scan.nextNode());
+        return point;
+    }
+
     /* 副 AI 返回时酒馆已画好正文，此时 DOM 里还没有新标签。按正文顺序寻找段尾的
        文本节点，只插入图片槽，避免整层重绘导致小手机、主题等交互丢失。 */
     function inlineDomPoints(root, msg, tags) {
@@ -6147,20 +6181,20 @@
             if (index < 0) continue;
             const hit = nodes.find(n => n.end >= cursor);
             if (!hit) continue;
-            let off = 0, left = cursor - hit.start;
-            for (const ch of hit.node.data) {
-                if (left <= 0 && !/[。！？.!?…，、,：:；;”’」』）)\]"'*_~]/.test(ch)) break;
-                left -= inlineKey(ch).length;
-                off += ch.length;
-            }
-            points.set(index, { node: hit.node, off });
+            const point = inlineDomEnd(hit.node, cursor - hit.start, p.text);
+            if (point) points.set(index, point);
         }
         return points;
     }
     function placeInlineSlot(root, slot, point) {
         let after = point.node;
-        if (point.off < after.length && after.data.slice(point.off).trim()) after.splitText(point.off);
-        else while (after.parentNode && after.parentNode !== root && !after.nextSibling) {
+        const visible = /[^\s\u200b\ufeff]/;
+        if (point.off < after.length && visible.test(after.data.slice(point.off))) after.splitText(point.off);
+        else while (after.parentNode && after.parentNode !== root) {
+            // 引号或强调样式末尾常有空白和注释，图片应在整个样式范围之外。
+            let next = after.nextSibling;
+            while (next && (next.nodeType === 8 || (next.nodeType === 3 && !visible.test(next.data)))) next = next.nextSibling;
+            if (next) break;
             after = after.parentNode;
             if (/^(P|DIV|LI|BLOCKQUOTE|SECTION|ARTICLE)$/.test(after.nodeName)) break;
         }
