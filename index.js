@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.84
+ *  咕叽画室 · DrawGen v1.8.85
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.84";
+    const VERSION = "1.8.85";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -7841,9 +7841,8 @@
                     field("插图位置", '<select id="sdg-inject-mode" aria-label="插图位置">' +
                         '<option value="bottom">楼层底部</option>' +
                         '<option value="inline"' + (inlineMode() ? " selected" : "") + '>正文穿插</option></select>') +
-                    '<details class="sdg-anchor-guide" id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
+                    '<details id="sdg-scene-rule-box"><summary>编辑判断规则</summary>' +
                         expandableTextArea("sdg-scene-rule", "NSFW 判断规则", textArea("sdg-scene-rule", "sceneJudgeRule", 10, "留空使用默认规则")) +
-                        '<div class="sdg-hint">仅限明确成年的角色。自定义规则未写标记时，画室会自动补上格式。</div>' +
                         '<div class="sdg-btns"><button type="button" id="sdg-scene-reset">' + glyph("reroll") + '恢复默认</button></div>' +
                     '</details>' +
                     '<div class="sdg-grid2">' +

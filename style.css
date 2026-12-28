@@ -1,4 +1,4 @@
-/* 咕叽画室 · DrawGen v1.8.84 */
+/* 咕叽画室 · DrawGen v1.8.85 */
 
 /* ============================================================
    面板 / 大编辑面板 / 悬浮球：样式锁死，不跟酒馆美化走
@@ -697,6 +697,7 @@
 #sdg-panel input[type="password"],
 #sdg-panel input[type="number"],
 #sdg-panel select,
+#sdg-scene-rule-box > summary,
 #sdg-panel .sdg-pane textarea {
     width: 100% !important;
     background: var(--sdg-field) !important;
@@ -710,15 +711,25 @@
     box-shadow: none !important;
 }
 #sdg-panel .sdg-pane textarea { resize: vertical !important; line-height: 1.5 !important; margin-top: 3px !important; }
-#sdg-panel select {
+#sdg-panel select,
+#sdg-scene-rule-box > summary {
+    line-height: normal !important;
     padding-right: 24px !important;
     background-image: linear-gradient(45deg, transparent 50%, var(--sdg-dim) 50%), linear-gradient(135deg, var(--sdg-dim) 50%, transparent 50%) !important;
     background-size: 4px 4px !important;
     background-position: right 13px center, right 9px center !important;
     background-repeat: no-repeat !important;
 }
+#sdg-scene-rule-box { margin-top: 8px !important; }
+#sdg-scene-rule-box > summary { display: block !important; list-style: none !important; cursor: pointer !important; }
+#sdg-scene-rule-box > summary::-webkit-details-marker { display: none !important; }
+#sdg-scene-rule-box[open] > summary {
+    background-image: linear-gradient(135deg, transparent 50%, var(--sdg-dim) 50%), linear-gradient(45deg, var(--sdg-dim) 50%, transparent 50%) !important;
+}
+#sdg-scene-rule-box > .sdg-bigwrap { margin-top: 5px !important; }
+#sdg-panel #sdg-scene-rule { display: block !important; margin-top: 0 !important; padding-right: 24px !important; }
 #sdg-panel select option { background: var(--sdg-option) !important; color: var(--sdg-fg) !important; }
-#sdg-panel input:focus, #sdg-panel select:focus, #sdg-panel textarea:focus {
+#sdg-panel input:focus, #sdg-panel select:focus, #sdg-panel textarea:focus, #sdg-scene-rule-box > summary:focus-visible {
     border-color: var(--sdg-accent) !important;
 }
 #sdg-panel :is(input, select, textarea, button, summary):focus-visible,

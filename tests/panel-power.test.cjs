@@ -136,6 +136,10 @@ test('生图页先排自动化开关，再排插图位置和判断规则，最�
     assert.ok(pane.querySelector('#sdg-show-img').compareDocumentPosition(position) & 4);
     assert.equal(position.nextElementSibling, rules);
     assert.equal(rules.nextElementSibling, pane.querySelector('#sdg-delay').closest('.sdg-grid2'));
+    assert.equal(rules.querySelector('.sdg-hint'), null);
+    assert.equal(rules.classList.contains('sdg-anchor-guide'), false);
+    assert.equal(rules.querySelector('#sdg-scene-rule').closest('.sdg-bigwrap').nextElementSibling,
+        rules.querySelector('#sdg-scene-reset').closest('.sdg-btns'));
     assert.equal(pane.querySelector('#sdg-gen-default-fields .sdg-hint, #sdg-inline-hint'), null);
     assert.deepEqual(Array.from(pane.querySelectorAll('#sdg-gen-default-fields label'), label => label.textContent),
         ['尺寸', '画质', '生成通道', '返回格式']);

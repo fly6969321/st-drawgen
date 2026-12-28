@@ -69,6 +69,23 @@ test('.sdg-field puts no gap under the input, so field bottom == input bottom', 
     assert.equal(inputs.style.margin, '0px', '输入框自身无外边距');
 });
 
+test('编辑判断规则和插图位置共用边框、圆角、内边距和右侧箭头，展开后朝上', t => {
+    const { rules } = sheet(t);
+    const summary = '#sdg-scene-rule-box > summary';
+    const shared = flat(rules).map(({ rule }) => rule).filter(rule => {
+        const selectors = rule.selectorText.split(',').map(s => s.trim());
+        return selectors.includes('#sdg-panel select') && selectors.includes(summary);
+    });
+    for (const prop of ['background', 'color', 'border', 'border-radius', 'padding', 'font-size',
+        'line-height', 'padding-right', 'background-image', 'background-position', 'background-size']) {
+        assert.ok(shared.some(rule => rule.style.getPropertyValue(prop)), prop);
+    }
+    assert.equal(findRule(rules, summary).style.listStyle, 'none');
+    const opened = findRule(rules, '#sdg-scene-rule-box[open] > summary');
+    assert.ok(opened.style.backgroundImage);
+    assert.notEqual(opened.style.backgroundImage, shared.find(r => r.style.backgroundPosition).style.backgroundImage);
+});
+
 test('mobile panel is shortened symmetrically from both edges', t => {
     const { rules } = sheet(t);
     const panel = findInMedia(rules, '720px', '#sdg-panel');
