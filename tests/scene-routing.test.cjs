@@ -293,7 +293,7 @@ test('主模型每轮只收到一条判断提示，生成数据就绪、停止�
     assert.equal(f.calls.length,0);
     assert.equal(f.ctx.chat[0].mes,'A woman enters the office.');
 });
-test('自动切换关闭、手动 Latent、正文穿插、画室关闭和非正文生成均不注入',t=>{
+test('日常穿插可注入判断，自动切换关闭、手动 Latent、画室关闭和非正文生成不注入',t=>{
     const f=setup(t,{autoLatentSite:''});
     f.start();
     assert.equal(f.current(),'');
@@ -302,9 +302,10 @@ test('自动切换关闭、手动 Latent、正文穿插、画室关闭和非正�
     assert.equal(f.prompts.length,0);
     f.start();
     f.change('inject-mode','inline');
-    assert.equal(f.current(),'');
+    assert.ok(f.current().includes(mark));
+    f.emit('end');
     f.start();
-    assert.equal(f.current(),'');
+    assert.ok(f.current().includes(mark));
     f.change('inject-mode','bottom');
     f.start();
     f.change('gen-site','moss');
@@ -321,7 +322,7 @@ test('自动切换关闭、手动 Latent、正文穿插、画室关闭和非正�
     f.start();
     f.el('auto-latent').click();
     assert.equal(f.current(),'');
-    assert.equal(f.prompts.length,4);
+    assert.equal(f.prompts.length,5);
 });
 test('正常开关判断无额外注释，自动切换不可用时才显示原因，恢复后清除提示', t=>{
     const f=setup(t);
@@ -333,11 +334,11 @@ test('正常开关判断无额外注释，自动切换不可用时才显示原�
     assert.equal(f.el('scene-rule-box').style.display,'none');
     f.el('nsfw-judge').click();
     f.change('inject-mode','inline');
-    assert.match(hint.textContent,/楼层底部/);
-    assert.notEqual(hint.style.display,'none');
-    assert.equal(f.el('scene-rule-box').style.display,'none');
+    assert.equal(hint.style.display,'none');
+    assert.notEqual(f.el('scene-rule-box').style.display,'none');
+    assert.equal(f.el('nsfw-judge').disabled,false);
     f.change('gen-site','moss');
-    assert.match(hint.textContent,/日常站点.*楼层底部/);
+    assert.match(hint.textContent,/日常站点/);
     f.change('inject-mode','bottom');
     assert.match(hint.textContent,/日常站点/);
     f.change('gen-site','daily');
@@ -480,4 +481,265 @@ test('没有主模型注入接口时给出明确提示，不额外发请求，�
     f.ctx.chat[0]=tagged();
     await f.run('A door.');
     assert.deepEqual(f.order,['moss']);
+});
+
+const prose = ['门开了。','“你回来了吗？”','她抬起头。','门口站着他。','雨停了。'];
+const inlineRules = [
+    {id:'dr',name:'daily',text:'常规规则甲'},
+    {id:'mr',name:'moss提取',text:'单张规则乙'},
+    {id:'multi',name:'MOSS 多图',text:'按剧情提取 1–3 张独立插图'},
+    {id:'custom',name:'自选插图',text:'自定义规则丁'},
+];
+const scenes = (n=3) => JSON.stringify(prose.slice(0,n).map((anchor,i)=>({
+    paragraph:i+1, anchor:anchor.replace(/[。“？”]/g,''), description:'Scene '+(i+1)+'.'
+})).reverse());
+function routed(t,options={}) {
+    const f=setup(t,{rulesJson:JSON.stringify(inlineRules),genProfilesJson:JSON.stringify([daily,{...moss,latentRulesId:'multi'}]),retryOnce:false,...options});
+    const root=f.w.document.querySelector('.mes_text');
+    root.innerHTML=prose.map(p=>'<p>'+p+'</p>').join('');
+    const msg=f.ctx.chat[0]=tagged(prose.join('\n\n'));
+    return Object.assign(f,{root,msg});
+}
+for (const n of [2,3]) test('日常楼底单图，标记楼一次按 MOSS 多图规则提取并穿插 '+n+' 张，下一楼自动恢复',async t=>{
+    const f=routed(t,{layered:true});
+    assert.equal(f.el('inject-mode').value,'bottom');
+    assert.equal(f.el('scene-mode'),null);
+    assert.equal(f.el('scene-rules'),null);
+    const savedProfiles=f.settings.genProfilesJson;
+    assert.equal(f.el('layered').checked,true);
+    await f.run(scenes(n));
+    assert.equal(f.extraction().length,1);
+    const [system, user]=f.extraction()[0].body.messages.map(m=>m.content);
+    assert.match(system,/JSON/);
+    assert.equal(user.split('按剧情提取 1–3 张独立插图').length,2);
+    assert.match(user,/\[P2\] “你回来了吗？”/);
+    assert.doesNotMatch(system+user,/2–4|2-4/);
+    assert.doesNotMatch(user,/常规规则甲|单张规则乙|<camera>|NSFW|只输出最终英文 Description/);
+    assert.deepEqual(f.latent.map(b=>b.prompt),Array.from({length:n},(_,i)=>'Ink Scene '+(i+1)+'.'));
+    assert.ok(f.latent.every(b=>b.steps===7 && b.seed===123));
+    assert.equal(f.generation().length,0);
+    assert.equal(f.msg.mes,prose.map((p,i)=>p+(i<n?'\n\nimage###Scene '+(i+1)+'.###':'')).join('\n\n'));
+    assert.equal(f.msg.extra.sdg_inline.length,n);
+    assert.ok(f.msg.swipe_info[0].extra.sdg_inline.every(r=>r.latentSite===moss.id));
+    assert.equal(f.msg.swipes[0],f.msg.mes);
+    assert.doesNotMatch(JSON.stringify(f.msg),/lat_sk_|NSFW|https:\/\/latent|多张规则丙/);
+    assert.equal(f.root.querySelectorAll('.sdg-slot img.sdg-img').length,n);
+    assert.equal(f.root.querySelectorAll('.sdg-bar').length,1);
+    assert.equal(f.root.querySelector('.sdg-group-tools'),f.root.lastElementChild);
+    assert.match(f.el('scene-preview').textContent,new RegExp('MOSS 多图.*'+n+' 张'));
+    f.emit();await f.settle();
+    assert.equal(f.extraction().length,1);
+    f.ctx.chat.push(message('第二天，两人出门。'));
+    await f.run(layers,1);
+    assert.equal(f.extraction().length,2);
+    assert.match(f.extraction()[1].body.messages[1].content,/常规规则甲/);
+    assert.equal(f.ctx.chat[1].extra.sdg_layers.camera,'Wide.');
+    assert.equal(f.debug.findAllTags(f.ctx.chat[1].mes).length,1);
+    assert.equal(f.generation().length,1);
+    assert.equal(f.latent.length,n);
+    assert.equal(f.settings.injectMode,'bottom');
+    assert.equal(f.settings.genProfileId,'daily');
+    assert.equal(f.settings.genProfilesJson,savedProfiles);
+    assert.equal(f.settings.rulesId,'dr');
+});
+test('穿插预览切换、编辑、手动注入与补图、模板重注入、编号重画均保持 Latent',async t=>{
+    const f=routed(t,{template:'<draw>prefix {Description}</draw>'});
+    f.reply(scenes());
+    await f.click('extract');
+    f.change('inline-picker','1');
+    assert.match(f.el('scene-preview').textContent,/MOSS 多图.*3 张/);
+    assert.equal(f.el('preview').value,'Scene 2.');
+    f.el('preview').value='A new shot.';
+    f.el('preview').dispatchEvent(new f.w.Event('input'));
+    await f.click('inject');
+    assert.equal(f.latent.length,0);
+    await f.click('generate');
+    await f.click('generate');
+    assert.deepEqual(f.latent.map(b=>b.prompt),['Ink Scene 1.','Ink A new shot.','Ink Scene 3.']);
+    f.root.querySelector('.sdg-group-menu').click();
+    f.root.querySelectorAll('.sdg-group-row .sdg-slot-regen')[1].click();
+    await f.settle();
+    assert.equal(f.latent.length,4);
+    assert.equal(f.latent.at(-1).prompt,'Ink A new shot.');
+    f.settings.template='image###{Description}###';
+    f.debug.reinjectDescToMessage(0,{preferRecord:true});
+    assert.ok(f.msg.extra.sdg_inline.every(r=>r.latentSite===moss.id));
+    await Promise.all([f.debug.onRegenFloor(0,true), f.settle()]);
+    assert.deepEqual(f.latent.slice(4).map(b=>b.prompt),['Ink Scene 1.','Ink A new shot.','Ink Scene 3.']);
+    assert.equal(f.generation().length,0);
+    assert.equal(f.extraction().length,1);
+    await f.click('extract');
+    assert.match(f.extraction()[1].body.messages[1].content,/1–3 张独立插图/);
+});
+test('MOSS 单图楼层重新提取出多张后穿插，移除旧的楼底单图',async t=>{
+    const f=routed(t);
+    await f.run('Old image.');
+    assert.equal(f.latent.length,1);
+    f.reply(scenes(2));
+    await f.click('extract');
+    await f.click('generate');
+    assert.equal(f.extraction().length,2);
+    assert.doesNotMatch(f.msg.mes,/Old image/);
+    assert.equal(f.debug.findAllTags(f.msg.mes).length,2);
+    assert.deepEqual(f.latent.map(b=>b.prompt),['Ink Old image.','Ink Scene 1.','Ink Scene 2.']);
+    assert.equal(f.generation().length,0);
+    assert.equal(f.root.querySelectorAll('.sdg-slot').length,2);
+});
+test('日常正文穿插与 Latent 楼底模式可反向组合，预览手动操作不串模式',async t=>{
+    const f=routed(t,{injectMode:'inline'});
+    f.reply('One image.');
+    await f.click('extract');
+    await f.click('inject');
+    await f.click('generate');
+    assert.deepEqual(f.order,['moss']);
+    f.ctx.chat.push(message(prose.join('\n\n')));
+    await f.run(scenes(2),1);
+    assert.deepEqual(f.order,['moss','daily','daily']);
+    assert.equal(f.ctx.chat[1].extra.sdg_inline.length,2);
+    assert.equal(f.settings.injectMode,'inline');
+});
+for (const change of ['更换规则','关闭自动切换','更换站点','切换回复']) test('标记楼穿插期间'+change+'会停止剩余插图，不会发往 GPT',async t=>{
+    const f=routed(t);
+    const old=f.w.fetch;
+    f.w.fetch=async(url,options)=>{
+        const result=await old(url,options);
+        if(decodeURIComponent(url).endsWith('/api/generate') && f.latent.length===1) {
+            if(change==='更换规则') f.settings.genProfilesJson=profiles;
+            if(change==='关闭自动切换') f.el('auto-latent').click();
+            if(change==='更换站点') f.change('gen-site','moss');
+            if(change==='切换回复') f.msg.swipe_id=1;
+        }
+        return result;
+    };
+    await f.run(scenes(3));
+    assert.deepEqual(f.order,['moss']);
+    assert.equal(f.extraction().length,1);
+    if(change==='关闭自动切换') {
+        await Promise.all([f.debug.onRegenFloor(0,true),f.settle()]);
+        assert.deepEqual(f.order,['moss']);
+    }
+});
+test('穿插响应无效时不当成单幅结果，也不覆盖原文或转发 GPT',async t=>{
+    const f=routed(t);
+    await f.run('[{"paragraph":1,"anchor":"门开了","description":"Good"},{"paragraph":2,"anchor":"找不到段落","description":"Bad"}]');
+    assert.equal(f.msg.mes,prose.join('\n\n'));
+    assert.deepEqual(f.order,[]);
+    assert.match(f.el('status').textContent,/正文穿插/);
+    assert.equal(f.extraction().length,1);
+});
+for(const result of ['A single shot.', 'image###A single shot.###', '[{"description":"A single shot."}]',
+    '{"images":[{"paragraph":1,"anchor":"门开了","description":"A single shot."}]}']) {
+    test('同一份 MOSS 多图规则实际只返回一张，注入楼底，兼容 '+result.slice(0,18),async t=>{
+        const f=routed(t);
+        await f.run(result);
+        assert.equal(f.extraction().length,1);
+        assert.match(f.extraction()[0].body.messages[1].content,/1–3 张独立插图/);
+        assert.equal(f.msg.mes,prose.join('\n\n')+'\n\nimage###A single shot.###');
+        assert.equal(f.msg.extra.sdg_inline,undefined);
+        assert.equal(f.el('inline-picker').options.length,0);
+        assert.match(f.el('scene-preview').textContent,/MOSS 多图.*楼底 1 张/);
+        assert.deepEqual(f.latent.map(b=>b.prompt),['Ink A single shot.']);
+        assert.equal(f.generation().length,0);
+    });
+}
+test('同一个站点连续返回 1、3、2、1 张，按每次实际结果自动决定位置',async t=>{
+    const f=routed(t);
+    for(const [i,n] of [1,3,2,1].entries()) {
+        if(i) f.ctx.chat.push(tagged(prose.join('\n\n')));
+        await f.run(scenes(n),i);
+        const msg=f.ctx.chat[i];
+        assert.equal(f.debug.findAllTags(msg.mes).length,n);
+        assert.equal(msg.extra.sdg_inline?.length,n===1?undefined:n);
+        assert.equal(msg.mes.endsWith('image###Scene 1.###'),n===1);
+        assert.equal(f.settings.injectMode,'bottom');
+        assert.equal(f.el('inline-picker').options.length,n===1?0:n);
+    }
+    assert.equal(f.extraction().length,4);
+    assert.equal(f.latent.length,7);
+    assert.equal(f.generation().length,0);
+});
+test('同楼从多图重新提取为单图，清理旧组并保留判断和原段落',async t=>{
+    const f=routed(t);
+    await f.run(scenes());
+    f.reply(scenes(1));
+    await f.click('extract');
+    await f.click('inject');
+    assert.equal(f.msg.mes,prose.join('\n\n')+'\n\nimage###Scene 1.###');
+    assert.equal(f.msg.extra.sdg_inline,undefined);
+    assert.equal(f.msg.swipe_info[0].extra.sdg_inline,undefined);
+    assert.equal(f.root.querySelectorAll('.sdg-group-tools').length,0);
+    assert.equal(f.root.querySelectorAll('.sdg-slot').length,1);
+    assert.equal(f.el('inline-picker').options.length,0);
+    await f.click('extract');
+    assert.match(f.extraction().at(-1).body.messages[1].content,/1–3 张独立插图/);
+});
+test('优先使用站点明确绑定的规则，未绑定时识别唯一的 MOSS 多图，规则名不决定数量',async t=>{
+    for(const [id,rule] of [['custom','自定义规则丁'],['','1–3 张独立插图'],['mr','单张规则乙']]){
+        const f=routed(t,{genProfilesJson:JSON.stringify([daily,{...moss,latentRulesId:id}])});
+        await f.run(scenes(2));
+        const user=f.extraction()[0].body.messages[1].content;
+        assert.ok(user.includes(rule));
+        assert.equal(inlineRules.filter(p=>user.includes(p.text)).length,1);
+        assert.deepEqual(f.order,['moss','moss']);
+        assert.equal(f.msg.extra.sdg_inline.length,2);
+    }
+});
+test('兼容带段号的多个标签，标签按原文排序后分开发送给 Latent',async t=>{
+    const f=routed(t);
+    await f.run('[P3] image###One glance.###\n[P1] image###The door opens.###');
+    assert.deepEqual(f.latent.map(b=>b.prompt),['Ink The door opens.','Ink One glance.']);
+    assert.match(f.msg.mes,/门开了。\n\nimage###The door opens.###/);
+    assert.match(f.msg.mes,/她抬起头。\n\nimage###One glance.###/);
+});
+test('无效或截断的 JSON 不会合并提交为单图',async t=>{
+    for (const response of ['[{"description":"One"}', '[]']){
+        const f=routed(t);
+        await f.run(response);
+        assert.equal(f.msg.mes,prose.join('\n\n'));
+        assert.deepEqual(f.order,[]);
+    }
+});
+test('兼容旧版只返回多个独立标签的规则，没有段号时按原顺序落在完整段末',async t=>{
+    const f=routed(t);
+    await f.run('image###One.###\nimage###Two.###\nimage###Three.###');
+    assert.equal(f.extraction().length,1);
+    assert.deepEqual(f.latent.map(b=>b.prompt),['Ink One.','Ink Two.','Ink Three.']);
+    assert.equal(f.msg.mes,'门开了。\n\n“你回来了吗？”\n\nimage###One.###\n\n她抬起头。\n\n门口站着他。\n\nimage###Two.###\n\n雨停了。\n\nimage###Three.###');
+});
+test('连续楼层共用生图队列，MOSS 多图未完成时可先提取下楼 GPT 单图，不漏图、不串站',async t=>{
+    const f=routed(t);
+    const original=f.w.fetch;
+    let release;
+    f.w.fetch=async(url,body)=>{
+        if(!release && decodeURIComponent(url).endsWith('/api/generate')) await new Promise(r=>{release=r});
+        return original(url,body);
+    };
+    f.reply(scenes(3));
+    f.emit();
+    for(let i=0;i<60&&!release;i++) await f.pump();
+    assert.equal(typeof release,'function');
+    f.ctx.chat.push(message('第二天，日出。'));
+    f.reply('A sunrise.');
+    f.emit('received',1);
+    for(let i=0;i<15;i++) await f.pump();
+    assert.equal(f.extraction().length,2);
+    assert.equal(f.generation().length,0);
+    release();
+    await f.settle();
+    assert.deepEqual(f.order,['moss','moss','moss','daily']);
+    assert.equal(f.generation()[0].body.prompt,'Story A sunrise.');
+    assert.equal(f.debug.getImageCount(f.ctx.chat[1],0),1);
+});
+test('标记楼不保留主模型误带的图片标签，副 API 只给段号也按目标段落插入',async t=>{
+    const f=routed(t);
+    const msg=f.ctx.chat[0]=tagged(prose.join('\n\n')+'\n\nimage###A copied picture.###');
+    await f.run('[{"paragraph":4,"description":"A doorway."},{"paragraph":"P2","description":"A question."}]');
+    assert.doesNotMatch(f.extraction()[0].body.messages[1].content,/copied picture/);
+    assert.doesNotMatch(msg.mes,/copied picture/);
+    assert.equal(f.debug.findAllTags(msg.mes).length,2);
+    assert.match(msg.mes,/“你回来了吗？”\n\nimage###A question.###/);
+    assert.match(msg.mes,/门口站着他。\n\nimage###A doorway.###/);
+    assert.deepEqual(f.latent.map(b=>b.prompt),['Ink A question.','Ink A doorway.']);
+    f.emit();await f.settle();
+    assert.equal(f.extraction().length,1);
 });
