@@ -1,5 +1,5 @@
 /*
- *  咕叽画室 · DrawGen v1.8.87
+ *  咕叽画室 · DrawGen v1.8.88
  *  SillyTavern 第三方扩展 —— 独立生图插件
  *
  *  管线：AI 回复 → 副AI提取生图描述（整段 / 分层）→ 注入 image###…### 标记 → 中转站生图 → 标记原位换成图片
@@ -158,7 +158,7 @@
 
     const EXT_KEY = "st-drawgen";
     const DISPLAY_NAME = "咕叽画室";
-    const VERSION = "1.8.87";
+    const VERSION = "1.8.88";
     const LOG = "[DrawGen]";
     const XIADENG_AGNES_MODEL = "agnes-image-2.5-flash";
     const XIADENG_MODELS = ["xiadeng-image-1", XIADENG_AGNES_MODEL];
@@ -230,8 +230,8 @@
         // —— 注入 ——
         template: DEFAULT_TEMPLATE,
         injectMode: "bottom",       // bottom = 楼层底部，inline = 正文穿插
-        autoLatentSite: "",         // 自动切换的站点 ID。带标记的回复按提取结果数量放图。
-        sceneJudgeOn: true,         // 仅在自动切换已启用时注入；关闭可自行在预设里约定标记
+        autoLatentSite: "",         // 上次选中的 Latent 站点，关闭判断后仍保留
+        sceneJudgeOn: false,        // 同时控制场景判断指令与按标记切站
         sceneJudgeRule: DEFAULT_SCENE_RULE,
         autoExtract: true,
         autoInject: true,
@@ -1480,6 +1480,8 @@
             const es = ctx().extensionSettings;
             if (!es[EXT_KEY]) es[EXT_KEY] = {};
             const st = es[EXT_KEY];
+            // 旧版用站点 ID 代表自动切换开关。合并后沿用两项都开启时的状态。
+            if (!st.autoLatentSite || st.sceneJudgeOn === undefined) st.sceneJudgeOn = !!st.autoLatentSite;
             for (const [k, v] of Object.entries(DEFAULTS)) {
                 if (st[k] === undefined) st[k] = (v && typeof v === "object") ? Object.assign({}, v) : v;
             }
@@ -3221,7 +3223,7 @@
     function inlineMode() { return cfg().injectMode === "inline"; }
     function sceneSiteId() {
         const c = cfg();
-        return c.enabled && c.autoLatentSite && !isLatentSite(c.genEndpoint) ? c.autoLatentSite : "";
+        return c.enabled && c.sceneJudgeOn && c.autoLatentSite && !isLatentSite(c.genEndpoint) ? c.autoLatentSite : "";
     }
     // 酒馆主回复只给一个场景标记。站点、密钥、画风和规则始终取自本地设置。
     function sceneUnchanged(scene) {
@@ -3254,7 +3256,7 @@
         if (dryRun || options?.quiet_prompt || options?.quietImage || options?.signal?.aborted ||
             !["", "normal", "swipe", "regenerate", "continue", "append", "appendFinal", "group_chat"].includes(type || "")) return;
         const s = cfg(), id = sceneSiteId();
-        if (!id || !s.enabled || !s.sceneJudgeOn) return;
+        if (!id) return;
         const c = ctx();
         if (typeof c.setExtensionPrompt !== "function" ||
             !getProfiles("gen").some(p => p.id === id && isLatentSite(p.endpoint))) return;
@@ -3271,7 +3273,7 @@
             // IN_CHAT，深度 0，关闭世界书扫描，角色 SYSTEM。生成数据组装完即清空。
             scenePromptOwner = c;
             c.setExtensionPrompt(SCENE_PROMPT_KEY, prompt, 1, 0, false, 0,
-                () => scenePromptOwner === c && cfg().enabled && cfg().sceneJudgeOn && sceneSiteId() === id);
+                () => scenePromptOwner === c && sceneSiteId() === id);
         } catch (e) {
             clearScenePrompt();
             setStatus("当前酒馆无法注入 NSFW 判断指令，可改用预设标记", C_WARN);
@@ -4220,6 +4222,9 @@
         for (let i = 0; i < body.length; i++) sum = (Math.imul(sum, 31) + body.charCodeAt(i)) | 0;
         return swipeKey(msg) + ":" + body.length + ":" + sum;
     }
+    function hasSavedSceneMark(msg) {
+        return !!msg.extra?.sdg_scene_mark && msg.extra.sdg_scene_mark === sceneStamp(msg);
+    }
     function consumeSceneMark(msg, idx) {
         if (!msg || msg.is_user || msg.is_system) return false;
         const text = String(msg.mes || "");
@@ -4239,7 +4244,7 @@
                 return true;
             }
         }
-        return !!msg.extra?.sdg_scene_mark && msg.extra.sdg_scene_mark === sceneStamp(msg);
+        return hasSavedSceneMark(msg);
     }
     // 流式回复可能已把被转义的注释画成文字，只改该文本节点，不重绘整楼。
     function hideSceneMark(idx) {
@@ -6717,6 +6722,7 @@
     }
     function autoTargetMatches(target) {
         return !!(target && target.msg && !target.msg.is_user && !target.msg.is_system &&
+            (!target.sceneSite || target.sceneSite === sceneSiteId()) &&
             cfg().enabled && cfg().autoExtract && floorTargetMatches(target));
     }
     function floorTargetMatches(target) {
@@ -6786,6 +6792,7 @@
             let moss = null;
             if (scene && consumeSceneMark(target.msg, targetIdx)) {
                 scene.siteId = sceneId;
+                target.sceneSite = sceneId;
                 target.text = String(target.msg.mes || "");
                 text = target.text;
                 moss = generationSettings(sceneId, true);
@@ -7220,13 +7227,16 @@
                自动提取开着时按她要的流程走：剥掉模型自带的标记，回到「副AI提取 → 注入出框 → 生图」，
                不然重roll出来的新楼自己带着框、还跳过提取直接生图。
                自动提取关着、或剥不干净时保留老行为：模型写的标记直接逐个生图。 */
-            const marked = sceneSiteId() && consumeSceneMark(msg, i);
+            const sceneId = sceneSiteId();
+            const marked = sceneId && consumeSceneMark(msg, i);
             if (!String(msg.mes || "").trim()) return;
             const tags = findAllTags(msg.mes);
             const stripped = cfg().autoExtract ? stripImageTag(msg.mes) : msg.mes;
             const inputKey = swipeKey(msg) + (cfg().autoExtract ? ":extract" : ":markers");
             const normalized = cfg().autoExtract && inlineRecords(msg).length ? stripImageTag(inlineSource(msg)) : stripped;
-            const inputText = (marked ? "1:" : "0:") + (String(normalized || "").trim() || String(msg.mes || "").trim());
+            // 关闭判断后只沿用旧标记去重，不能把同一条通知当作日常楼层再次计费。
+            const markedInput = marked || (!sceneId && hasSavedSceneMark(msg));
+            const inputText = (markedInput ? "1:" : "0:") + (String(normalized || "").trim() || String(msg.mes || "").trim());
             let messages = autoReceivedInputs.get(chat);
             if (!messages) { messages = new WeakMap(); autoReceivedInputs.set(chat, messages); }
             let inputs = messages.get(msg);
@@ -7261,13 +7271,14 @@
                         const batch = stopEpoch;
                         for (let s = 0; s < tags.length; s++) {
                             if (batch !== stopEpoch || !cfg().enabled || !cfg().autoGenerate || msg.is_system || msg.is_user) break;
+                            if (marked && sceneId !== sceneSiteId()) break;
                             if (!floorTargetMatches(target)) {
                                 setStatus("回复已切换或修改，已停止原回复剩余标记的自动生图", C_WARN);
                                 break;
                             }
                             const binding = galleryBindings(msg, tags)[s];
                             if (getImage(msg, binding.slot)) continue;
-                            try { await generateForFloor(i, tags[s].inner, s, null, marked ? sceneSiteId() : undefined); } catch (e) {}
+                            try { await generateForFloor(i, tags[s].inner, s, null, marked ? sceneId : undefined); } catch (e) {}
                         }
                     })();
                     return;
@@ -7278,6 +7289,7 @@
 
             pendingAutoIdx = i;
             pendingAutoTarget = floorTarget(i);
+            if (marked) pendingAutoTarget.sceneSite = sceneId;
             currentIdx = i;
             if (autoTimer) clearTimeout(autoTimer);
             let delay = Number(cfg().autoDelay || 800);
@@ -7933,7 +7945,6 @@
                     '</div>' +
 
                     '<h5>' + glyph("misc") + '自动化</h5>' +
-                    chk("sdg-auto-latent", "autoLatentSite", "自动切换 Latent") +
                     chk("sdg-nsfw-judge", "sceneJudgeOn", "NSFW 判断") +
                     '<div class="sdg-hint" id="sdg-scene-hint" role="status" style="display:none !important"></div>' +
                     chk("sdg-auto-extract", "autoExtract", "收到回复后自动提取") +
@@ -8183,24 +8194,29 @@
             refreshSceneUI();
             setStatus(inlineMode() ? "正文穿插 · 下次提取按剧情选择 2–4 张单幅图" : "插图位置 · 楼层底部", C_OK);
         });
-        q("#sdg-auto-latent").addEventListener("change", function (ev) {
-            const first = getProfiles("gen").find(p => isLatentSite(p.endpoint));
-            if (ev.target.checked && !first) {
-                ev.target.checked = false;
-                setStatus("请先在生图站点中添加并配置 Latent", C_WARN);
-                toast("请先在生图站点中添加并配置 Latent", null);
-                return;
+        q("#sdg-nsfw-judge").addEventListener("change", function (ev) {
+            if (ev.target.checked) {
+                const sites = getProfiles("gen").filter(p => isLatentSite(p.endpoint));
+                if (!sites.length) {
+                    ev.target.checked = false;
+                    setStatus("请先在生图站点中添加并配置 Latent", C_WARN);
+                    toast("请先在生图站点中添加并配置 Latent", null);
+                    return;
+                }
+                const s = cfg();
+                const selected = sites.find(p => p.id === s.autoLatentSite) || sites.find(p => p.id === s.genProfileId) || sites[0];
+                s.autoLatentSite = selected.id;
             }
-            save("autoLatentSite", ev.target.checked ? first.id : "");
+            saveCritical("sceneJudgeOn", ev.target.checked);
             clearRetry();
             refreshSceneUI();
         });
         q("#sdg-scene-site").addEventListener("change", function (ev) {
-            save("autoLatentSite", ev.target.value);
+            clearScenePrompt();
+            saveCritical("autoLatentSite", ev.target.value);
             clearRetry();
             refreshSceneUI();
         });
-        bindChk("#sdg-nsfw-judge", "sceneJudgeOn", refreshSceneUI);
         q("#sdg-scene-rule").addEventListener("input", function (ev) { save("sceneJudgeRule", ev.target.value); });
         q("#sdg-scene-reset").addEventListener("click", function () {
             saveCritical("sceneJudgeRule", DEFAULT_SCENE_RULE);
@@ -8418,9 +8434,9 @@
         setCss(q("#sdg-layers-wrap"), "display", layers.checked ? "" : "none");
     }
     function refreshSceneUI() {
-        const toggle = q("#sdg-auto-latent"), picker = q("#sdg-scene-site"), hint = q("#sdg-scene-hint");
-        if (!toggle) return;
-        const judge = q("#sdg-nsfw-judge"), s = cfg(), c = ctx();
+        const judge = q("#sdg-nsfw-judge"), picker = q("#sdg-scene-site"), hint = q("#sdg-scene-hint");
+        if (!judge) return;
+        const s = cfg(), c = ctx();
         const id = s.autoLatentSite;
         const latent = isLatentSite(s.genEndpoint);
         const sites = getProfiles("gen").filter(p => isLatentSite(p.endpoint));
@@ -8428,20 +8444,16 @@
         const supported = typeof c.setExtensionPrompt === "function" && c.eventSource &&
             (c.event_types?.GENERATION_AFTER_COMMANDS || c.event_types?.GENERATION_STARTED);
         const usable = !!sceneSiteId() && !!selected;
-        if (!usable || !s.sceneJudgeOn || !supported) clearScenePrompt();
+        if (!usable || !supported) clearScenePrompt();
         judge.checked = !!s.sceneJudgeOn;
-        judge.disabled = !usable || !supported;
-        setCss(judge.closest("label"), "display", id && !latent ? "" : "none");
-        setCss(q("#sdg-scene-rule-box"), "display", usable && supported && judge.checked ? "" : "none");
-        toggle.checked = !!id;
-        toggle.disabled = !id && latent;
+        setCss(q("#sdg-scene-rule-box"), "display", usable && supported ? "" : "none");
         picker.replaceChildren();
         for (const p of sites) picker.add(new Option(p.name || "Latent", p.id));
         picker.value = id;
-        setCss(picker.closest(".sdg-field"), "display", id && (sites.length > 1 || (!selected && sites.length)) ? "" : "none");
-        const note = latent ? "切回日常站点后可自动切换。" :
-            !id ? "" : !selected ? "关联站点已移除，请重新选择或关闭自动切换。" :
-            !s.enabled ? "画室已关闭，暂停判断和自动切换。" :
+        setCss(picker.closest(".sdg-field"), "display", judge.checked && (sites.length > 1 || (!selected && sites.length)) ? "" : "none");
+        const note = !judge.checked ? "" : latent ? "切回日常站点后可自动判断。" :
+            !selected ? "关联站点已移除，请重新选择或关闭 NSFW 判断。" :
+            !s.enabled ? "画室已关闭，暂停判断。" :
             !selected.key ? "请先在 Latent 站点中填写 Key。" :
             !supported ? "当前酒馆不支持自动注入，可在预设中约定末尾标记 <!--NSFW-->。" : "";
         hint.textContent = note;

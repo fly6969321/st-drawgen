@@ -128,9 +128,12 @@ test('生图页先排自动化开关，再排插图位置和判断规则，最�
     const pane = fixture(t).w.document.querySelector('#sdg-pane-gen');
     const switches = Array.from(pane.querySelectorAll('label.sdg-chk input'), input => input.id);
     assert.deepEqual(switches, [
-        'sdg-auto-latent', 'sdg-nsfw-judge', 'sdg-auto-extract', 'sdg-auto-inject',
+        'sdg-nsfw-judge', 'sdg-auto-extract', 'sdg-auto-inject',
         'sdg-auto-generate', 'sdg-hide-tag', 'sdg-show-img', 'sdg-gen-retry', 'sdg-gen-proxy',
     ]);
+    assert.equal(pane.querySelector('#sdg-auto-latent'),null);
+    assert.equal(pane.querySelector('#sdg-nsfw-judge').closest('label').textContent.trim(),'NSFW 判断');
+    assert.doesNotMatch(pane.textContent,/自动切换 Latent/);
     const position = pane.querySelector('#sdg-inject-mode').closest('.sdg-field');
     const rules = pane.querySelector('#sdg-scene-rule-box');
     assert.ok(pane.querySelector('#sdg-show-img').compareDocumentPosition(position) & 4);

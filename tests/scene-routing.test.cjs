@@ -65,10 +65,10 @@ function setup(t, overrides = {}, mode='standard') {
     return Object.assign(f, {el,change,click,reply,run,latent,order,start,current,prompts});
 }
 
-test('自动切换默认关，打开后连续三楼各提取一次、只画一张，普通剧情恢复原站点与画风', async t=>{
+test('NSFW 判断默认关，打开后连续三楼各提取一次、只画一张，普通剧情恢复原站点与画风', async t=>{
     const f=setup(t,{autoLatentSite:undefined});
-    assert.equal(f.el('auto-latent').checked,false);
-    f.el('auto-latent').click();
+    assert.equal(f.el('nsfw-judge').checked,false);
+    f.el('nsfw-judge').click();
     assert.equal(f.settings.autoLatentSite,'moss');
     const {chat} = f.ctx;
     chat[0] = message('<think>思考不参与</think>他开车去公园。<status>状态不参与</status>');
@@ -150,10 +150,10 @@ test('手动提取、编辑、注入、生图、重注入与重画沿用同一�
 
 test('关闭、手动选择 Latent 和穿插模式均保留原提取格式',async t=>{
     const f=setup(t);
-    f.el('auto-latent').click();
+    f.el('nsfw-judge').click();
     f.reply('A field.');await f.click('extract');
     assert.doesNotMatch(f.extraction()[0].body.messages[1].content,/单张规则乙|\[\[STORY/);
-    f.el('auto-latent').click();
+    f.el('nsfw-judge').click();
     f.change('gen-site','moss');
     f.reply('An oak tree.');await f.click('extract');
     assert.doesNotMatch(f.extraction()[1].body.messages[1].content,/常规规则甲|\[\[STORY/);
@@ -172,7 +172,7 @@ for (const change of ['切站点','关开关','切回复','改正文','停止'])
     f.ctx.chat[0]=tagged();
     await f.run(()=>{
         if(change==='切站点') f.change('gen-site','moss');
-        if(change==='关开关') f.el('auto-latent').click();
+        if(change==='关开关') f.el('nsfw-judge').click();
         if(change==='切回复') f.ctx.chat[0].swipe_id=1;
         if(change==='改正文') f.ctx.chat[0].mes+='改';
         if(change==='停止') f.debug.onStop();
@@ -184,8 +184,8 @@ for (const change of ['切站点','关开关','切回复','改正文','停止'])
 
 test('未配置 Latent 时不能误开，多个 Latent 档案可选且使用指定的画风',async t=>{
     const plain = setup(t,{autoLatentSite:'',genProfilesJson:JSON.stringify([daily])});
-    plain.el('auto-latent').click();
-    assert.equal(plain.el('auto-latent').checked,false);
+    plain.el('nsfw-judge').click();
+    assert.equal(plain.el('nsfw-judge').checked,false);
     assert.equal(plain.settings.autoLatentSite,'');
     const second = {...moss,id:'m2',name:'Latent 2',latentSteps:4,latentStyleId:'ds'};
     const f=setup(t,{genProfilesJson:JSON.stringify([daily,moss,second])});
@@ -297,7 +297,7 @@ test('日常穿插可注入判断，自动切换关闭、手动 Latent、画室�
     const f=setup(t,{autoLatentSite:''});
     f.start();
     assert.equal(f.current(),'');
-    f.el('auto-latent').click();
+    f.el('nsfw-judge').click();
     for (const args of [['quiet'],['impersonate'],['normal',{},true],['normal',{quiet_prompt:'x'}],['normal',{quietImage:'x'}],['normal',{signal:{aborted:true}}],['background']]) f.start(...args);
     assert.equal(f.prompts.length,0);
     f.start();
@@ -320,7 +320,7 @@ test('日常穿插可注入判断，自动切换关闭、手动 Latent、画室�
     assert.equal(f.current(),'');
     f.el('power').click();
     f.start();
-    f.el('auto-latent').click();
+    f.el('nsfw-judge').click();
     assert.equal(f.current(),'');
     assert.equal(f.prompts.length,5);
 });
@@ -346,22 +346,127 @@ test('正常开关判断无额外注释，自动切换不可用时才显示原�
     assert.equal(hint.textContent,'');
     assert.notEqual(f.el('scene-rule-box').style.display,'none');
 });
-test('关掉 NSFW 判断后不注入，仍支持预设标记，完全关闭后由当前站点处理',async t=>{
+test('一个 NSFW 判断开关控制注入和切站，关闭后忽略预设标记，重新开启恢复',async t=>{
     const f=setup(t);
+    f.start();
+    assert.ok(f.current().includes(mark));
+    const stale=f.prompts.at(-1);
     f.el('nsfw-judge').click();
+    assert.equal(f.settings.sceneJudgeOn,false);
+    assert.equal(f.settings.autoLatentSite,moss.id);
+    assert.equal(f.current(),'');
+    assert.equal(stale.filter(),false);
     f.start();
     assert.equal(f.current(),'');
     f.ctx.chat[0]=tagged();
     await f.run('One.');
-    f.el('auto-latent').click();
+    assert.equal(f.ctx.chat[0].extra.sdg_scene_mark,undefined);
+    assert.equal(f.ctx.chat[0].extra.sdg_latent_site,undefined);
+    assert.match(f.extraction()[0].body.messages[1].content,/常规规则甲/);
+    f.el('nsfw-judge').click();
+    f.start();
+    assert.ok(f.current().includes(mark));
     f.ctx.chat.push(tagged());
     await f.run('Two.',1);
-    assert.deepEqual(f.order,['moss','daily']);
+    assert.deepEqual(f.order,['daily','moss']);
     assert.doesNotMatch(JSON.stringify(f.extraction()),/NSFW/);
-    f.el('auto-latent').click();
-    f.start();
-    assert.equal(f.current(),'');
-    assert.equal(f.el('nsfw-judge').checked,false);
+    assert.equal(f.el('nsfw-judge').checked,true);
+    assert.equal(f.settings.genProfileId,daily.id);
+    assert.equal(f.extraction().length,2);
+});
+test('关闭判断后旧楼保存过的识别结果不会影响重新提取，当前 GPT 站点不变',async t=>{
+    const f=setup(t);
+    const msg=f.ctx.chat[0]=tagged();
+    await f.run('Rain.');
+    const stamp=msg.extra.sdg_scene_mark;
+    assert.ok(stamp);
+    f.el('nsfw-judge').click();
+    f.emit();await f.settle();
+    assert.equal(f.extraction().length,1,'同一条通知不能因关闭判断而重复提取');
+    f.reply('Overcast.');
+    await f.click('extract');
+    assert.match(f.extraction()[1].body.messages[1].content,/常规规则甲/);
+    assert.doesNotMatch(f.extraction()[1].body.messages[1].content,/单张规则乙/);
+    assert.equal(f.el('scene-preview').textContent,'');
+    await f.click('generate');
+    assert.deepEqual(f.order,['moss','daily']);
+    assert.equal(msg.extra.sdg_scene_mark,stamp);
+    assert.equal(f.settings.genProfileId,daily.id);
+});
+test('自动提取延迟中关闭判断，已识别的楼层不会转到日常站点，下一楼正常处理',async t=>{
+    const f=setup(t);
+    f.ctx.chat[0]=tagged();
+    f.reply('Rain.');
+    f.emit('received',0);
+    assert.ok(f.ctx.chat[0].extra.sdg_scene_mark);
+    f.el('nsfw-judge').click();
+    await f.settle();
+    assert.equal(f.extraction().length,0);
+    assert.deepEqual(f.order,[]);
+    f.ctx.chat.push(message('清晨，雨停了。'));
+    await f.run('Morning.',1);
+    assert.deepEqual(f.order,['daily']);
+});
+test('识别楼层提取失败前关闭判断，不会转到日常规则重试',async t=>{
+    const f=setup(t,{retryOnce:true});
+    f.ctx.chat[0]=tagged();
+    f.respond(()=>{
+        if(f.settings.sceneJudgeOn) f.el('nsfw-judge').click();
+        return f.response({error:{message:'test failure'}},500);
+    });
+    f.emit('received',0);
+    await f.settle();
+    f.runDelay(10000); await f.settle();
+    assert.equal(f.extraction().length,1);
+    assert.deepEqual(f.order,[]);
+});
+test('升级双开关配置，仅保留原先开启判断且选过 Latent 的启用状态',t=>{
+    for (const [autoLatentSite,sceneJudgeOn,enabled] of [
+        ['',true,false],['',false,false],[moss.id,false,false],[moss.id,true,true],
+        [moss.id,undefined,true],[undefined,undefined,false]
+    ]) {
+        const f=setup(t,{autoLatentSite,sceneJudgeOn});
+        assert.equal(f.settings.sceneJudgeOn,enabled);
+        assert.equal(f.el('nsfw-judge').checked,enabled);
+        assert.notEqual(f.el('nsfw-judge').closest('label').style.display,'none');
+        assert.equal(f.el('scene-rule-box').style.display==='none',!enabled);
+        f.start();
+        assert.equal(f.current().includes(mark),enabled);
+        assert.equal(f.settings.genProfileId,daily.id);
+    }
+});
+test('关闭再开启或重新加载设置保留选中的第二个 Latent 站点和自定义规则',async t=>{
+    const second={...moss,id:'m2',name:'备用',latentSteps:4};
+    const custom='测试条件 '+mark;
+    const f=setup(t,{genProfilesJson:JSON.stringify([daily,moss,second]),sceneJudgeRule:custom});
+    f.change('scene-site','m2');
+    f.el('nsfw-judge').click();
+    const g=setup(t,JSON.parse(JSON.stringify(f.settings)));
+    assert.equal(g.el('nsfw-judge').checked,false);
+    assert.equal(g.el('scene-site').closest('.sdg-field').style.display,'none');
+    g.el('nsfw-judge').click();
+    assert.equal(g.el('scene-site').value,'m2');
+    assert.notEqual(g.el('scene-site').closest('.sdg-field').style.display,'none');
+    g.start();
+    assert.ok(g.current().includes(custom));
+    g.ctx.chat[0]=tagged();
+    await g.run('Two people.');
+    assert.deepEqual(g.order,['moss']);
+    assert.equal(g.latent[0].steps,4);
+    assert.equal(g.ctx.chat[0].extra.sdg_latent_site,'m2');
+});
+test('关闭自动提取时，判断开关关闭会停止尚未提交的后续标签',async t=>{
+    const f=setup(t,{autoExtract:false});
+    f.ctx.chat[0]=tagged('一段正文。\nimage###First.###\nimage###Second.###');
+    const old=f.w.fetch;
+    f.w.fetch=async(url,options)=>{
+        const r=await old(url,options);
+        if(decodeURIComponent(url).endsWith('/api/generate') && f.latent.length===1) f.el('nsfw-judge').click();
+        return r;
+    };
+    await f.run('');
+    assert.deepEqual(f.order,['moss']);
+    assert.equal(f.extraction().length,0);
 });
 test('升级旧默认规则时保留关闭状态，重新开启后和清空输入时使用内置场景识别',t=>{
     const old='仅当本轮剧情中明确成年的角色正在发生性行为时标记为 NSFW。若已转场，以最新场景为准。暧昧、拥抱、亲吻、同床、日常更衣、事后相处、谈论、回忆或想象均不标记。';
@@ -598,14 +703,14 @@ test('日常正文穿插与 Latent 楼底模式可反向组合，预览手动操
     assert.equal(f.ctx.chat[1].extra.sdg_inline.length,2);
     assert.equal(f.settings.injectMode,'inline');
 });
-for (const change of ['更换规则','关闭自动切换','更换站点','切换回复']) test('标记楼穿插期间'+change+'会停止剩余插图，不会发往 GPT',async t=>{
+for (const change of ['更换规则','关闭 NSFW 判断','更换站点','切换回复']) test('标记楼穿插期间'+change+'会停止剩余插图，不会发往 GPT',async t=>{
     const f=routed(t);
     const old=f.w.fetch;
     f.w.fetch=async(url,options)=>{
         const result=await old(url,options);
         if(decodeURIComponent(url).endsWith('/api/generate') && f.latent.length===1) {
             if(change==='更换规则') f.settings.genProfilesJson=profiles;
-            if(change==='关闭自动切换') f.el('auto-latent').click();
+            if(change==='关闭 NSFW 判断') f.el('nsfw-judge').click();
             if(change==='更换站点') f.change('gen-site','moss');
             if(change==='切换回复') f.msg.swipe_id=1;
         }
@@ -614,7 +719,7 @@ for (const change of ['更换规则','关闭自动切换','更换站点','切换
     await f.run(scenes(3));
     assert.deepEqual(f.order,['moss']);
     assert.equal(f.extraction().length,1);
-    if(change==='关闭自动切换') {
+    if(change==='关闭 NSFW 判断') {
         await Promise.all([f.debug.onRegenFloor(0,true),f.settle()]);
         assert.deepEqual(f.order,['moss']);
     }
